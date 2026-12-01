@@ -38,6 +38,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
+import java.util.zip.CRC32;
 import java.util.regex.Pattern;
 
 import javax.imageio.ImageIO;
@@ -987,8 +988,13 @@ public final class Market {
 		/**
 		 * @param serverName the name exactly as the store lists it
 		 * @param url where to fetch it from
+		 * @param size the size the store lists, or -1
+		 * @param crc32 the CRC32 the store lists, or -1
+		 * @param encryptedLink the store also gave an encrypted link, which
+		 *        cannot be decoded, so {@code url} is the plain file request
+		 *        tried in its place
 		 */
-		public record Part( String serverName,URL url ) {
+		public record Part( String serverName,URL url,long size,long crc32,boolean encryptedLink ) {
 		}
 
 		public boolean isSplit() {
@@ -1042,22 +1048,22 @@ public final class Market {
 		// Parts of the same file, by the name it is saved under, in the
 		// store's order of first appearance; each part with its number, or -1.
 		final Map<String,List<Map.Entry<Integer,Download.Part>>> files = new LinkedHashMap<>();
-		boolean encodedOnly = false;
 		for( final Element file : elements( doc,"file" ) ) {
 			final String filename = optional( file,"name" );
 			if( filename.isEmpty() )
 				continue;
 
-			if( text( file,"url" ).filter( url -> !url.isEmpty() ).isPresent() ) {
-				// TODO: work out how the store encodes these links.
-				logger.warn( "File '{}' of {} only has an encoded download link, which is not supported",filename,code );
-				encodedOnly = true;
-				continue;
-			}
+			// Some files come with an encrypted <url> (hex, AES-sized blocks)
+			// that needs a key only the native client has. The plain file
+			// request is tried instead; size and CRC32 show whether it worked.
+			final boolean encrypted = text( file,"url" ).filter( url -> !url.isEmpty() ).isPresent();
+			if( encrypted )
+				logger.info( "File '{}' of {} has an encrypted link; trying the plain file request",filename,code );
 
 			final String saveAs = safeFileName( filename );
 			final Matcher suffix = STORE_SUFFIX.matcher( saveAs );
-			final Download.Part part = new Download.Part( filename,withQuery( this.download_function_filemanager,"?product=" + encode( code ) + "&downloadfile=" + encode( filename ) ) );
+			final Download.Part part = new Download.Part( filename,withQuery( this.download_function_filemanager,"?product=" + encode( code ) + "&downloadfile=" + encode( filename ) ),// CRLF
+					number( optional( file,"size" ) ),number( optional( file,"crc32" ) ),encrypted );
 
 			if( suffix.matches() )
 				files.computeIfAbsent( suffix.group( 1 ),name -> new ArrayList<>() ).add( Map.entry( Integer.parseInt( saveAs.substring( suffix.group( 1 ).length() + 1 ) ),part ) );
@@ -1083,9 +1089,21 @@ public final class Market {
 		if( !result.isEmpty() )
 			return result;
 
-		if( encodedOnly )
-			throw new IOException( purchase.getName() + " only offers an encoded download link, which J'AmiStore cannot handle yet." );
 		throw new IOException( "The server listed no file to download for " + purchase.getName() + "." );
+	}
+
+	/**
+	 * A non-negative whole number from the store, or -1 when missing or not
+	 * a number.
+	 */
+	private static long number( final String value ) {
+		try {
+			final long parsed = Long.parseLong( value.trim() );
+			return parsed >= 0 ? parsed : -1;
+		}
+		catch( final NumberFormatException nfe ) {
+			return -1;
+		}
 	}
 
 	/**
@@ -1121,8 +1139,19 @@ public final class Market {
 			try( OutputStream out = Files.newOutputStream( part ) ) {
 				final List<Download.Part> parts = download.parts();
 				for( int index = 0;index < parts.size();index++ ) {
+					final Download.Part piece = parts.get( index );
 					listener.part( index,parts.size() );
-					transfer( parts.get( index ).url(),authToken,out,listener );
+					try {
+						verify( piece,transfer( piece.url(),authToken,out,listener ),download.isSplit() );
+					}
+					catch( final InterruptedIOException cancelled ) {
+						throw cancelled;
+					}
+					catch( final IOException ex ) {
+						if( !piece.encryptedLink() )
+							throw ex;
+						throw new IOException( "The store only links " + download.fileName() + " through an encrypted address that J'AmiStore cannot decode, and fetching it directly did not work (" + ex.getMessage() + ").\nYou can download it from amisphere.com in a web browser instead.",ex );
+					}
 				}
 			}
 
@@ -1157,11 +1186,48 @@ public final class Market {
 	}
 
 	/**
+	 * What one transfer received.
+	 */
+	/**
+	 * @param head the first bytes received as text, to show what the store
+	 *        said when it sent a message in place of the file
+	 */
+	private record Received( long bytes,long crc32,String head ) {
+	}
+
+	/**
+	 * Checks a part against the size and CRC32 the store lists for it, when
+	 * it lists them. An error page in place of the file fails here.
+	 */
+	private static void verify( final Download.Part part,final Received received,final boolean split ) throws IOException {
+		if( part.size() >= 0 && received.bytes() != part.size() )
+			throw new IOException( part.serverName() + ": received " + received.bytes() + " bytes, but the store lists " + part.size() // CRLF
+					+ ( received.bytes() < 1024 && !received.head().isBlank() ? ". The store answered: \"" + received.head().strip() + "\"" : "" ) );
+
+		if( part.crc32() >= 0 && received.crc32() != part.crc32() ) {
+			// Not yet known whether a part's CRC32 covers the part or the
+			// joined file, so for parts a mismatch is only logged.
+			if( split ) {
+				logger.warn( "{}: CRC32 {} differs from the listed {} (size matches)",part.serverName(),received.crc32(),part.crc32() );
+				return;
+			}
+			throw new IOException( part.serverName() + ": the data does not match the store's checksum (CRC32 " + received.crc32() + ", expected " + part.crc32() + ")" );
+		}
+
+		logger.info( "{}: {} bytes{}{}",part.serverName(),received.bytes(),part.size() >= 0 ? ", size matches" : "",part.crc32() >= 0 ? ", CRC32 matches" : ", no CRC32 listed" );
+	}
+
+	/**
 	 * Copies one answer to {@code out}, reporting progress, and checks the
 	 * byte count against the size the server announced.
+	 *
+	 * @return the bytes received and their CRC32
 	 */
-	private static void transfer( final URL url,final String authToken,final OutputStream out,final TransferListener listener ) throws IOException {
+	private static Received transfer( final URL url,final String authToken,final OutputStream out,final TransferListener listener ) throws IOException {
 		final URLConnection connection = open( url,authToken );
+		final CRC32 crc = new CRC32();
+		final byte[] head = new byte[ 512 ];
+		int headLength = 0;
 
 		long done = 0;
 		final long total;
@@ -1173,6 +1239,12 @@ public final class Market {
 			final byte[] buffer = new byte[ 64 * 1024 ];
 			for( int read = in.read( buffer );read != -1;read = in.read( buffer ) ) {
 				out.write( buffer,0,read );
+				crc.update( buffer,0,read );
+				if( headLength < head.length ) {
+					final int take = Math.min( read,head.length - headLength );
+					System.arraycopy( buffer,0,head,headLength,take );
+					headLength += take;
+				}
 				done += read;
 				if( !listener.transferred( done,total ) )
 					throw new InterruptedIOException( "Download cancelled." );
@@ -1181,6 +1253,9 @@ public final class Market {
 
 		if( total >= 0 && done != total )
 			throw new IOException( "The download stopped early: received " + done + " of " + total + " bytes." );
+
+		// Printable text only, for the message.
+		return new Received( done,crc.getValue(),new String( head,0,headLength,StandardCharsets.ISO_8859_1 ).replaceAll( "[^\\x20-\\x7E\\r\\n\\t]","?" ) );
 	}
 
 	// ---------------------------------------------------------------------
