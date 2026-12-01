@@ -4,11 +4,15 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
+import java.awt.GraphicsConfiguration;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.MouseInfo;
 import java.awt.PointerInfo;
+import java.awt.Rectangle;
+import java.awt.Toolkit;
+import java.awt.Window;
 import java.io.IOException;
 import java.text.MessageFormat;
 
@@ -99,6 +103,25 @@ public class AmiStore extends JFrame {
 		this.details.setProduct( product );
 	}
 
+	/**
+	 * Centres the window in the usable area (without the taskbar) of the
+	 * screen the mouse pointer is on, shrinking it first if it does not fit.
+	 */
+	static void centreOnScreen( final Window window ) {
+		GraphicsConfiguration screen = window.getGraphicsConfiguration();
+		final PointerInfo pointer = MouseInfo.getPointerInfo();
+		if( pointer != null )
+			screen = pointer.getDevice().getDefaultConfiguration();
+
+		final Rectangle bounds = screen.getBounds();
+		final Insets taskbar = Toolkit.getDefaultToolkit().getScreenInsets( screen );
+		final Rectangle usable = new Rectangle( bounds.x + taskbar.left,bounds.y + taskbar.top,bounds.width - taskbar.left - taskbar.right,bounds.height - taskbar.top - taskbar.bottom );
+
+		final int width = Math.min( window.getWidth(),usable.width );
+		final int height = Math.min( window.getHeight(),usable.height );
+		window.setBounds( usable.x + ( usable.width - width ) / 2,usable.y + ( usable.height - height ) / 2,width,height );
+	}
+
 	public static void main( final String[] args ) throws Throwable {
 		// Last resort: anything that still escapes a handler is logged and shown.
 		Thread.setDefaultUncaughtExceptionHandler( Ui::uncaught );
@@ -107,11 +130,7 @@ public class AmiStore extends JFrame {
 			try {
 				final AmiStore amiStore = new AmiStore();
 				amiStore.pack();
-				final PointerInfo pointer = MouseInfo.getPointerInfo();
-				if( pointer != null )
-					amiStore.setLocation( pointer.getLocation() );
-				else
-					amiStore.setLocationRelativeTo( null );
+				centreOnScreen( amiStore );
 				amiStore.setVisible( true );
 			}
 			catch( final Exception ex ) {
