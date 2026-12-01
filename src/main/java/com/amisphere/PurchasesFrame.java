@@ -109,8 +109,12 @@ public class PurchasesFrame extends JFrame implements UserUpdateListener {
 			return;
 
 		Background.run( this,"Download","Asking the store for the " + purchase.getName() + " download...",// CRLF
-				progress -> market.findDownload( purchase ),// CRLF
-				found -> {
+				progress -> market.findDownloads( purchase ),// CRLF
+				offered -> {
+					final Market.Download found = chooseFile( purchase,offered );
+					if( found == null )
+						return;
+
 					final File target = chooseTarget( found.fileName() );
 					if( target == null )
 						return;
@@ -125,6 +129,24 @@ public class PurchasesFrame extends JFrame implements UserUpdateListener {
 							},// CRLF
 							this::showSaved );
 				} );
+	}
+
+	/**
+	 * The file to download: the only one offered, or the one the user picks
+	 * when the store offers several (listed with the store's own names).
+	 *
+	 * @return the file, or null when the user cancelled
+	 */
+	private Market.Download chooseFile( final Purchase purchase,final List<Market.Download> offered ) {
+		if( offered.size() == 1 )
+			return offered.get( 0 );
+
+		final String[] names = offered.stream().map( Market.Download::serverName ).toArray( String[]::new );
+		final Object choice = JOptionPane.showInputDialog( this,"The store offers " + names.length + " files for " + purchase.getName() + ". Which one?","Download",JOptionPane.QUESTION_MESSAGE,null,names,names[ 0 ] );
+		for( int index = 0;index < names.length;index++ )
+			if( names[ index ].equals( choice ) )
+				return offered.get( index );
+		return null;
 	}
 
 	/**

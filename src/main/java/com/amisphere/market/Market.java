@@ -37,6 +37,8 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.imageio.ImageIO;
 import javax.swing.ListModel;
@@ -972,12 +974,21 @@ public final class Market {
 	/**
 	 * A file the store offers for a purchase.
 	 *
-	 * @param fileName the name to save it under: the server's name reduced to
-	 *        its last path element, so it cannot point anywhere else
+	 * @param fileName the name to show and save it under: the server's name
+	 *        reduced to its last path element, so it cannot point anywhere
+	 *        else, and without the store's numeric suffix ("zTools.lha.00"
+	 *        becomes "zTools.lha")
+	 * @param serverName the name exactly as the store lists it
 	 * @param url where to fetch it from
 	 */
-	public record Download( String fileName,URL url ) {
+	public record Download( String fileName,String serverName,URL url ) {
 	}
+
+	/**
+	 * The store lists files with a numeric suffix after the real extension,
+	 * e.g. "zTools.lha.00"; group 1 is the name without it.
+	 */
+	private static final Pattern STORE_SUFFIX = Pattern.compile( "(.+\\.[A-Za-z0-9]+)\\.\\d+" );
 
 	/**
 	 * Told about a transfer's progress; may stop it.
@@ -994,16 +1005,19 @@ public final class Market {
 	}
 
 	/**
-	 * Asks the store which file to fetch for the purchase. Makes a network
-	 * request, so call it off the event thread.
+	 * Asks the store which files it offers for the purchase, in the store's
+	 * order. Makes a network request, so call it off the event thread.
+	 *
+	 * @return at least one file
 	 */
-	public Download findDownload( final Purchase purchase ) throws IOException {
+	public List<Download> findDownloads( final Purchase purchase ) throws IOException {
 		final User user = requireUser();
 		requireSelection( purchase );
 
 		final String code = purchase.getProduct().getCode();
 		final Document doc = fetchXml( withQuery( this.download_function_filemanager,"?product=" + encode( code ) ),user.getAuthToken() );
 
+		final List<Download> result = new ArrayList<>();
 		boolean encodedOnly = false;
 		for( final Element file : elements( doc,"file" ) ) {
 			final String filename = optional( file,"name" );
@@ -1017,8 +1031,14 @@ public final class Market {
 				continue;
 			}
 
-			return new Download( safeFileName( filename ),withQuery( this.download_function_filemanager,"?product=" + encode( code ) + "&downloadfile=" + encode( filename ) ) );
+			final String saveAs = safeFileName( filename );
+			final Matcher suffix = STORE_SUFFIX.matcher( saveAs );
+			result.add( new Download( suffix.matches() ? suffix.group( 1 ) : saveAs,filename,withQuery( this.download_function_filemanager,"?product=" + encode( code ) + "&downloadfile=" + encode( filename ) ) ) );
 		}
+
+		logger.info( "{} offers files {}",code,result.stream().map( Download::serverName ).toList() );
+		if( !result.isEmpty() )
+			return result;
 
 		if( encodedOnly )
 			throw new IOException( purchase.getName() + " only offers an encoded download link, which J'AmiStore cannot handle yet." );
