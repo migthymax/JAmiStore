@@ -1142,7 +1142,7 @@ public final class Market {
 					final Download.Part piece = parts.get( index );
 					listener.part( index,parts.size() );
 					try {
-						verify( piece,transfer( piece.url(),authToken,out,listener ),download.isSplit() );
+						verify( piece,transfer( piece.url(),authToken,out,listener ) );
 					}
 					catch( final InterruptedIOException cancelled ) {
 						throw cancelled;
@@ -1199,20 +1199,15 @@ public final class Market {
 	 * Checks a part against the size and CRC32 the store lists for it, when
 	 * it lists them. An error page in place of the file fails here.
 	 */
-	private static void verify( final Download.Part part,final Received received,final boolean split ) throws IOException {
+	private static void verify( final Download.Part part,final Received received ) throws IOException {
 		if( part.size() >= 0 && received.bytes() != part.size() )
 			throw new IOException( part.serverName() + ": received " + received.bytes() + " bytes, but the store lists " + part.size() // CRLF
 					+ ( received.bytes() < 1024 && !received.head().isBlank() ? ". The store answered: \"" + received.head().strip() + "\"" : "" ) );
 
-		if( part.crc32() >= 0 && received.crc32() != part.crc32() ) {
-			// Not yet known whether a part's CRC32 covers the part or the
-			// joined file, so for parts a mismatch is only logged.
-			if( split ) {
-				logger.warn( "{}: CRC32 {} differs from the listed {} (size matches)",part.serverName(),received.crc32(),part.crc32() );
-				return;
-			}
+		// For split files the store lists each part's own CRC32 (seen on
+		// zTools: all four parts match), so every part is checked.
+		if( part.crc32() >= 0 && received.crc32() != part.crc32() )
 			throw new IOException( part.serverName() + ": the data does not match the store's checksum (CRC32 " + received.crc32() + ", expected " + part.crc32() + ")" );
-		}
 
 		logger.info( "{}: {} bytes{}{}",part.serverName(),received.bytes(),part.size() >= 0 ? ", size matches" : "",part.crc32() >= 0 ? ", CRC32 matches" : ", no CRC32 listed" );
 	}
