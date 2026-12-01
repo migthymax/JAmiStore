@@ -6,7 +6,11 @@ import java.io.InputStream;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-public class FilterNoneUTF8CharatcersInputStream extends InputStream {
+/**
+ * Replaces the raw middle dot (183) with '*' and the raw registered sign
+ * (174) with "(R)".
+ */
+public class FilterNoneUTF8CharatcersInputStream extends RewritingInputStream {
 
 	/**
 	 * {@link Logger} for logging proposes.
@@ -14,38 +18,22 @@ public class FilterNoneUTF8CharatcersInputStream extends InputStream {
 	@SuppressWarnings( "unused" )
 	transient final static private Logger logger = LogManager.getLogger();
 
-	final private InputStream delegate;
-
 	public FilterNoneUTF8CharatcersInputStream( final InputStream in ) {
-		this.delegate = in;
+		super( in );
 	}
 
-	private StringBuilder buffer = null;
-
 	@Override
-	public int read() throws IOException {
-		if( this.buffer != null ) {
-			final int value = this.buffer.charAt( 0 );
+	protected int next() throws IOException {
+		final int value = this.delegate.read();
 
-			this.buffer.deleteCharAt( 0 );
-			if( this.buffer.length() == 0 )
-				this.buffer = null;
+		if( value == 183 )
+			return '*';
 
-			return value;
+		if( value == 174 ) {
+			queue( "R)" );
+			return '(';
 		}
-		else {
-			final int value = this.delegate.read();
-			if( value == 183 )
-				return '*';
 
-			if( value == 174 ) {
-				this.buffer = new StringBuilder();
-				this.buffer.append( "R)" );
-
-				return '(';
-			}
-
-			return value;
-		}
+		return value;
 	}
 }

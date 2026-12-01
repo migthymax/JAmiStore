@@ -74,7 +74,7 @@ class UserPanel extends JPanel implements UserUpdateListener {
 		constraints.fill = GridBagConstraints.NONE;
 		constraints.insets = new Insets( 5,5,5,5 );
 
-		this.profile = new JLabel( new ImageIcon( market.getUser().isPresent() ? market.getUser().get().getAvatar() : market.getUnknownAvatar() ) );
+		this.profile = new JLabel( avatar( market,market.getUser() ) );
 		this.profile.setText( market.getUser().isPresent() ? market.getUser().get().getNickname() : "?" );
 		this.profile.setToolTipText( market.getUser().isPresent() ? "Log out" : "Log in" );
 		this.profile.setVerticalTextPosition( SwingConstants.BOTTOM );
@@ -83,31 +83,21 @@ class UserPanel extends JPanel implements UserUpdateListener {
 		this.profile.addMouseListener( new MouseAdapter() {
 			@Override
 			public void mouseClicked( final MouseEvent event ) {
-				try {
-					if( market.getUser().isPresent() ) {
-						UserPanel.this.purchaseFrame.setVisible( false );
-						UserPanel.this.whishesFrame.setVisible( false );
-						UserPanel.this.cartFrame.setVisible( false );
-						market.logout();
-					}
-					else {
-						final JPanel panel = new JPanel( new GridLayout( 0,1,2,2 ) );
-						panel.add( new JLabel( "Username (as..):",SwingConstants.LEFT ) );
-						final JTextField username = new JTextField();
-						panel.add( username );
-						panel.add( new JLabel( "Password:",SwingConstants.LEFT ) );
-						final JPasswordField password = new JPasswordField();
-						panel.add( password );
-
-						if( JOptionPane.showConfirmDialog( UserPanel.this,panel,"Login",JOptionPane.OK_CANCEL_OPTION ) == 0 )
-							market.login( username.getText().trim(),new String( password.getPassword() ) );
-					}
+				if( market.getUser().isPresent() ) {
+					market.logout();
+					return;
 				}
-				catch( final IOException e ) {
-					logger.debug( "Unable to perfom login: {}",e.getMessage(),e );
 
-					JOptionPane.showMessageDialog( UserPanel.this,new JLabel( "Unable to perfom login!" ),"Error",JOptionPane.OK_OPTION );
-				}
+				final JPanel panel = new JPanel( new GridLayout( 0,1,2,2 ) );
+				panel.add( new JLabel( "Username (as..):",SwingConstants.LEFT ) );
+				final JTextField username = new JTextField();
+				panel.add( username );
+				panel.add( new JLabel( "Password:",SwingConstants.LEFT ) );
+				final JPasswordField password = new JPasswordField();
+				panel.add( password );
+
+				if( JOptionPane.showConfirmDialog( UserPanel.this,panel,"Login",JOptionPane.OK_CANCEL_OPTION ) == JOptionPane.OK_OPTION )
+					Ui.run( UserPanel.this,"Log in",() -> market.login( username.getText().trim(),new String( password.getPassword() ) ) );
 			}
 		} );
 
@@ -227,25 +217,18 @@ class UserPanel extends JPanel implements UserUpdateListener {
 
 				@Override
 				public void mouseClicked( final MouseEvent event ) {
-					try {
-						final JComboBox<Currency> currencies = new JComboBox<>( market.getCurrencies().values().toArray( new Currency[ market.getCurrencies().values().size() ] ) );
+					Ui.run( UserPanel.this,"Change currency",() -> {
+						final JComboBox<Currency> currencies = new JComboBox<>( market.getCurrencies().values().toArray( new Currency[ 0 ] ) );
 						currencies.setRenderer( new CurrencyCellRenderer() );
 						market.getUser().ifPresent( user -> currencies.setSelectedItem( user.getCurrency() ) );
 
-						final String[] options = { "OK" };
-						final int selection = JOptionPane.showOptionDialog( UserPanel.this,currencies,"Select desired curreny",JOptionPane.OK_OPTION,JOptionPane.PLAIN_MESSAGE,null,options,options[ 0 ] );
-
-						if( selection > 0 )
-							System.out.println( "selection is: " + options[ selection ] );
+						if( JOptionPane.showConfirmDialog( UserPanel.this,currencies,"Select desired currency",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE ) != JOptionPane.OK_OPTION )
+							return;
 
 						final Currency currency = (Currency)currencies.getSelectedItem();
 						if( currency != null )
 							market.updateCurrency( currency );
-					}
-					catch( final IOException e ) {
-						// TODO Auto-generated catch block
-						logger.fatal( e.getMessage(),e );
-					}
+					} );
 				}
 			} );
 			status.add( this.credit );
@@ -254,14 +237,38 @@ class UserPanel extends JPanel implements UserUpdateListener {
 		add( status,constraints );
 	}
 
-	@Override
-	public void userUpdate( final Market market,final Optional<User> user ) {
+	/**
+	 * The user's avatar, or the store's unknown avatar, or a blank one when
+	 * neither can be loaded; never fails.
+	 */
+	private static ImageIcon avatar( final Market market,final Optional<User> user ) {
 		try {
-			this.profile.setIcon( new ImageIcon( user.isPresent() ? user.get().getAvatar() : market.getUnknownAvatar() ) );
+			return Ui.icon( user.isPresent() ? user.get().getAvatar() : market.getUnknownAvatar() );
 		}
 		catch( final IOException ioe ) {
-			logger.warn( ioe );
+			logger.warn( "Cannot load avatar: {}",ioe.getMessage() );
 		}
+
+		if( user.isPresent() )
+			try {
+				return Ui.icon( market.getUnknownAvatar() );
+			}
+			catch( final IOException ioe ) {
+				logger.warn( "Cannot load unknown avatar: {}",ioe.getMessage() );
+			}
+
+		return Ui.icon( null );
+	}
+
+	@Override
+	public void userUpdate( final Market market,final Optional<User> user ) {
+		if( user.isEmpty() ) {
+			this.purchaseFrame.setVisible( false );
+			this.whishesFrame.setVisible( false );
+			this.cartFrame.setVisible( false );
+		}
+
+		this.profile.setIcon( avatar( market,user ) );
 		this.profile.setText( user.isPresent() ? user.get().getNickname() : "?" );
 		this.profile.setToolTipText( user.isPresent() ? "Log out" : "Log in" );
 

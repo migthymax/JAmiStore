@@ -2,14 +2,11 @@ package com.amisphere;
 
 import java.awt.BorderLayout;
 import java.awt.Container;
-import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.text.MessageFormat;
+import java.util.List;
 import java.util.Optional;
 
 import javax.swing.JButton;
@@ -21,9 +18,9 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.amisphere.market.Market;
+import com.amisphere.market.Market.UserUpdateListener;
 import com.amisphere.market.Purchase;
 import com.amisphere.market.User;
-import com.amisphere.market.Market.UserUpdateListener;
 
 public class PurchasesFrame extends JFrame implements UserUpdateListener {
 
@@ -35,6 +32,7 @@ public class PurchasesFrame extends JFrame implements UserUpdateListener {
 	/**
 	 * {@link Logger} for logging proposes.
 	 */
+	@SuppressWarnings( "unused" )
 	transient final static private Logger logger = LogManager.getLogger();
 
 	final private CategoriesPanel<Purchase> purchasesPanel;
@@ -52,6 +50,7 @@ public class PurchasesFrame extends JFrame implements UserUpdateListener {
 		final JButton download = new JButton( "v" );
 		download.setToolTipText( "Download purchase" );
 		download.setHorizontalAlignment( SwingConstants.CENTER );
+		download.setEnabled( false );
 
 		final JButton orderHistory = new JButton( "Order History" );
 		orderHistory.setToolTipText( "Download order history as PDF" );
@@ -63,38 +62,11 @@ public class PurchasesFrame extends JFrame implements UserUpdateListener {
 		actions.add( orderHistory );
 		add( BorderLayout.SOUTH,actions );
 
-		this.purchasesPanel.addListSelectionListener( event -> {
-			download.setEnabled( this.purchasesPanel.getSelectedValue() != null );
-		} );
+		this.purchasesPanel.addListSelectionListener( event -> download.setEnabled( this.purchasesPanel.getSelectedValue() != null ) );
 
-		download.addActionListener( event -> {
-			try {
-				Desktop.getDesktop().browseFileDirectory( market.downloadPurchase( market.getUser().get(),this.purchasesPanel.getSelectedValue() ) );
-			}
-			catch( final IllegalStateException e ) {
-				// TODO Auto-generated catch block
-				PurchasesFrame.logger.fatal( e.getMessage(),e );
-			}
-			catch( final IOException e ) {
-				// TODO Auto-generated catch block
-				PurchasesFrame.logger.fatal( e.getMessage(),e );
-			}
-		} );
-		orderHistory.addActionListener( event -> {
-			try {
-				final Path pdf = Files.createTempFile( "JAS_",".pdf" );
-				Files.copy( market.downloadPurchaseHistory( market.getUser().get() ),pdf,StandardCopyOption.REPLACE_EXISTING );
-				Desktop.getDesktop().open( pdf.toFile() );
-			}
-			catch( final IllegalStateException e ) {
-				// TODO Auto-generated catch block
-				PurchasesFrame.logger.fatal( e.getMessage(),e );
-			}
-			catch( final IOException e ) {
-				// TODO Auto-generated catch block
-				PurchasesFrame.logger.fatal( e.getMessage(),e );
-			}
-		} );
+		download.addActionListener( event -> Ui.run( this,"Download",() -> Ui.reveal( this,market.downloadPurchase( this.purchasesPanel.getSelectedValue() ) ) ) );
+
+		orderHistory.addActionListener( event -> Ui.run( this,"Order history",() -> Ui.open( this,market.downloadPurchaseHistory().toFile() ) ) );
 
 		pack();
 
@@ -103,11 +75,15 @@ public class PurchasesFrame extends JFrame implements UserUpdateListener {
 
 	@Override
 	public void userUpdate( final Market market,final Optional<User> user ) {
-		user.ifPresent( u -> {
-			setTitle( MessageFormat.format( "Purchased made by {0}",u.getNickname() ) );
+		if( user.isEmpty() ) {
+			setTitle( "Purchases" );
+			this.purchasesPanel.updateProducts( List.of() );
+			return;
+		}
 
-			this.purchasesPanel.updateProducts( u.getPurchases() );
-		} );
+		setTitle( MessageFormat.format( "Purchases made by {0}",user.get().getNickname() ) );
+
+		this.purchasesPanel.updateProducts( user.get().getPurchases() );
 	}
 
 }

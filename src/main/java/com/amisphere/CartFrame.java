@@ -6,10 +6,10 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
 import java.io.IOException;
-import java.net.URISyntaxException;
 import java.text.MessageFormat;
 import java.text.NumberFormat;
-import java.util.NoSuchElementException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import javax.swing.JButton;
@@ -37,6 +37,7 @@ public class CartFrame extends JFrame implements UserUpdateListener {
 	/**
 	 * {@link Logger} for logging proposes.
 	 */
+	@SuppressWarnings( "unused" )
 	transient final static private Logger logger = LogManager.getLogger();
 
 	private final NumberFormat priceFormat = NumberFormat.getNumberInstance();
@@ -44,6 +45,8 @@ public class CartFrame extends JFrame implements UserUpdateListener {
 	private final CategoriesPanel<CartEntry> cartPanel;
 
 	private final JButton checkoutCart;
+
+	private final JButton removeAllfromCart;
 
 	CartFrame( final Market market ) throws IOException {
 		market.addUserUpdateListener( this );
@@ -61,115 +64,86 @@ public class CartFrame extends JFrame implements UserUpdateListener {
 		this.checkoutCart.setEnabled( false );
 
 		final JButton removeFromCart = new JButton( "-" );
-		removeFromCart.setToolTipText( "Remove wish from cart" );
+		removeFromCart.setToolTipText( "Remove entry from cart" );
 		removeFromCart.setHorizontalAlignment( SwingConstants.CENTER );
 		removeFromCart.setEnabled( false );
 
-		final JButton removeAllfromCart = new JButton( "--" );
-		removeAllfromCart.setToolTipText( "Clear cart" );
-		removeAllfromCart.setHorizontalAlignment( SwingConstants.CENTER );
+		this.removeAllfromCart = new JButton( "--" );
+		this.removeAllfromCart.setToolTipText( "Clear cart" );
+		this.removeAllfromCart.setHorizontalAlignment( SwingConstants.CENTER );
+		this.removeAllfromCart.setEnabled( false );
 
 		final JPanel actions = new JPanel( new FlowLayout( SwingConstants.CENTER,5,0 ) );
 		actions.setOpaque( false );
 		actions.add( this.checkoutCart );
 		actions.add( removeFromCart );
-		actions.add( removeAllfromCart );
+		actions.add( this.removeAllfromCart );
 		add( BorderLayout.SOUTH,actions );
 
-		this.cartPanel.addListSelectionListener( event -> {
-			removeFromCart.setEnabled( this.cartPanel.getSelectedValue() != null );
-			removeAllfromCart.setEnabled( this.cartPanel.getSelectedValue() != null );
-		} );
+		this.cartPanel.addListSelectionListener( event -> removeFromCart.setEnabled( this.cartPanel.getSelectedValue() != null ) );
 
-		removeFromCart.addActionListener( event -> {
-			try {
-				market.removeFromCart( this.cartPanel.getSelectedValue() );
-			}
-			catch( final IllegalStateException e ) {
-				// TODO Auto-generated catch block
-				CartFrame.logger.fatal( e.getMessage(),e );
+		removeFromCart.addActionListener( event -> Ui.run( this,"Remove from cart",() -> market.removeFromCart( this.cartPanel.getSelectedValue() ) ) );
 
-			}
-			catch( final IOException e ) {
-				// TODO Auto-generated catch block
-				CartFrame.logger.fatal( e.getMessage(),e );
-
-			}
-		} );
-
-		removeAllfromCart.addActionListener( event -> {
-			try {
-				for( final CartEntry entry : market.getUser().get().getCart() )
-					try {
-						market.removeFromCart( entry );
-					}
-					catch( final IllegalStateException e ) {
-						// TODO Auto-generated catch block
-						CartFrame.logger.fatal( e.getMessage(),e );
-
-					}
-					catch( final IOException e ) {
-						// TODO Auto-generated catch block
-						CartFrame.logger.fatal( e.getMessage(),e );
-
-					}
-			}
-			catch( final NoSuchElementException e ) {
-				// TODO Auto-generated catch block
-				CartFrame.logger.fatal( e.getMessage(),e );
-			}
-		} );
-
-		this.checkoutCart.addActionListener( event -> {
-			try {
-				boolean cancel = false;
-				while( market.getUser().get().getCredits() < market.getUser().get().getCartCredits() && !cancel ) {
-					final JPanel panel = new JPanel( new GridLayout( 0,1,2,2 ) );
-					panel.add( new JLabel( "Your balance isn't sufficient for your cart",SwingConstants.LEFT ) );
-					final JButton launch = new JButton( "Launch browser to continue with checkout..." );
-					launch.addActionListener( e -> {
-						try {
-							market.checkoutCart( market.getUser().get() );
-						}
-						catch( IOException | URISyntaxException e1 ) {
-							// TODO Auto-generated catch block
-							CartFrame.logger.fatal( e1.getMessage(),e1 );
-
-						}
-					} );
-					panel.add( launch );
-					panel.add( new JLabel( "After finsihing the checkout in the browser, press OK to continue.",SwingConstants.LEFT ) );
-
-					if( JOptionPane.showConfirmDialog( CartFrame.this,panel,"Checkout",JOptionPane.OK_CANCEL_OPTION ) == 0 )
-						market.buyCart( market.getUser().get() );
-					else
-						cancel = true;
+		this.removeAllfromCart.addActionListener( event -> Ui.run( this,"Clear cart",() -> {
+			final List<String> problems = new ArrayList<>();
+			for( final CartEntry entry : market.requireUser().getCart() )
+				try {
+					market.removeFromCart( entry );
 				}
-				
-				if( ! cancel )
-					market.buyCart( market.getUser().get() );
-			}
-			catch( final IOException e ) {
-				// TODO Auto-generated catch block
-				CartFrame.logger.fatal( e.getMessage(),e );
-			}
-		} );
+				catch( IOException | RuntimeException ex ) {
+					problems.add( entry.getName() + ": " + Ui.describe( ex ) );
+				}
+
+			if( !problems.isEmpty() )
+				throw new IOException( "Some entries could not be removed:\n" + String.join( "\n",problems ) );
+		} ) );
+
+		this.checkoutCart.addActionListener( event -> Ui.run( this,"Checkout",() -> checkout( market ) ) );
 
 		pack();
 
 		userUpdate( market,market.getUser() );
 	}
 
+	private void checkout( final Market market ) throws IOException {
+		// Top up first if needed: the store's web page takes the payment,
+		// then the account is reloaded to see the new balance.
+		while( market.requireUser().getCredits() < market.requireUser().getCartCredits() ) {
+			final JPanel panel = new JPanel( new GridLayout( 0,1,2,2 ) );
+			panel.add( new JLabel( "Your balance isn't sufficient for your cart",SwingConstants.LEFT ) );
+			final JButton launch = new JButton( "Launch browser to continue with checkout..." );
+			launch.addActionListener( e -> Ui.run( CartFrame.this,"Open checkout page",market::checkoutCart ) );
+			panel.add( launch );
+			panel.add( new JLabel( "After finishing the checkout in the browser, press OK to continue.",SwingConstants.LEFT ) );
+
+			if( JOptionPane.showConfirmDialog( CartFrame.this,panel,"Checkout",JOptionPane.OK_CANCEL_OPTION ) != JOptionPane.OK_OPTION )
+				return;
+
+			market.refresh();
+		}
+
+		market.buyCart();
+	}
+
 	@Override
 	public void userUpdate( final Market market,final Optional<User> user ) {
-		user.ifPresent( u -> {
-			setTitle( MessageFormat.format( "{0}''n cart",u.getNickname() ) );
+		if( user.isEmpty() ) {
+			setTitle( "Cart" );
+			this.cartPanel.updateProducts( List.of() );
+			this.checkoutCart.setEnabled( false );
+			this.checkoutCart.setText( "Checkout" );
+			this.removeAllfromCart.setEnabled( false );
+			return;
+		}
 
-			this.cartPanel.updateProducts( u.getCart() );
+		final User u = user.get();
+		setTitle( MessageFormat.format( "{0}''s cart",u.getNickname() ) );
 
-			this.checkoutCart.setEnabled( !u.getCart().isEmpty() );
-			this.checkoutCart.setText( MessageFormat.format( "Checkout (Total: {0} {1})",u.getCurrency().getSymbol(),this.priceFormat.format( u.getCartSum() ) ) );
-		} );
+		this.cartPanel.updateProducts( u.getCart() );
+
+		this.checkoutCart.setEnabled( !u.getCart().isEmpty() );
+		this.removeAllfromCart.setEnabled( !u.getCart().isEmpty() );
+		this.checkoutCart.setText( MessageFormat.format( "Checkout (Total: {0} {1})",u.getCurrency().getSymbol(),this.priceFormat.format( u.getCartSum() ) ) );
 	}
 
 }

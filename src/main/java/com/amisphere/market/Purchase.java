@@ -39,7 +39,7 @@ final public class Purchase implements Good {
 		}
 
 		public Builder setPurchase( final Products products,final int purchase ) {
-			return setPurchase( products.values().stream().filter( product -> product.getId() == purchase ).findFirst().get() );
+			return setPurchase( products.get( purchase ) );
 		}
 
 		public Builder setPurchase( final Products products,final String purchase ) {
@@ -53,7 +53,7 @@ final public class Purchase implements Good {
 		}
 
 		public Builder setPurchased( final String purchased ) throws ParseException {
-			return setPurchased( new SimpleDateFormat( "yyyy-MM-DD HH:mm:ss" ).parse( purchased ) );
+			return setPurchased( purchased == null || purchased.isBlank() ? null : new SimpleDateFormat( "yyyy-MM-dd HH:mm:ss" ).parse( purchased.trim() ) );
 		}
 
 		public Builder setSerialCode( final String serialcode ) {
@@ -75,6 +75,9 @@ final public class Purchase implements Good {
 		}
 
 		public Purchase build() {
+			if( this.purchase == null )
+				throw new IllegalStateException( "A purchase needs a product" );
+
 			return new Purchase( this );
 		}
 	}
@@ -108,6 +111,9 @@ final public class Purchase implements Good {
 		return this.purchase;
 	}
 
+	/**
+	 * @return the purchase date, or null when the server sent none
+	 */
 	public Date getPurchased() {
 		return this.purchased;
 	}

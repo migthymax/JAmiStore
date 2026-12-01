@@ -10,6 +10,9 @@ import java.io.IOException;
 import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 import javax.swing.DefaultComboBoxModel;
@@ -46,7 +49,7 @@ class CategoriesPanel<G extends Good> extends JPanel implements ActionListener {
 
 	final private DefaultComboBoxModel<Category>	categories	= new DefaultComboBoxModel<>();
 	final private JComboBox<Category>				category;
-	final private Collection<G>						productsAll;
+	final private List<G>							productsAll;
 	final private DefaultListModel<G>				productsModel;
 	final private JLabel							productsHeader;
 
@@ -61,11 +64,15 @@ class CategoriesPanel<G extends Good> extends JPanel implements ActionListener {
 	}
 
 	CategoriesPanel( final Market market,final Collection<G> products,final boolean showProductCount,final ListCellRenderer<G> renderer ) throws IOException {
-		this.productsAll = products;
+		// A copy, so that updateProducts() never changes the caller's collection.
+		this.productsAll = new ArrayList<>();
+		for( final G product : products )
+			if( product != null )
+				this.productsAll.add( product );
 
 		this.productsModel = new DefaultListModel<>();
 		this.productsModel.addAll( this.productsAll );
-		this.categories.addAll( Categories.fromGoods( this.productsModel ).values() );
+		this.categories.addAll( sortedCategories( this.productsAll ) );
 
 		setLayout( new GridBagLayout() );
 
@@ -82,6 +89,7 @@ class CategoriesPanel<G extends Good> extends JPanel implements ActionListener {
 		add( new JLabel( "Category:" ),constraints );
 
 		this.category = new JComboBox<>( this.categories );
+		this.category.setSelectedItem( null );
 		this.category.setRenderer( new CategoryCellRenderer( showProductCount ) );
 		this.category.addActionListener( this );
 		constraints.gridy++;
@@ -106,29 +114,55 @@ class CategoriesPanel<G extends Good> extends JPanel implements ActionListener {
 		add( productsScrollPane,constraints );
 	}
 
+	/**
+	 * "All" (null) first, then the goods' categories by name.
+	 */
+	private static List<Category> sortedCategories( final Collection<? extends Good> goods ) {
+		final List<Category> result = new ArrayList<>();
+		result.add( null );
+		Categories.fromGoods( goods ).values().stream() // CRLF
+				.filter( Objects::nonNull ) // CRLF
+				.sorted( Comparator.comparing( Category::getName,Comparator.nullsLast( String.CASE_INSENSITIVE_ORDER ) ) ) // CRLF
+				.forEach( result::add );
+		return result;
+	}
+
 	@Override
 	public void actionPerformed( final ActionEvent event ) {
+		filter();
+	}
+
+	private void filter() {
 		this.productsModel.clear();
 
 		final Category selected = (Category)this.category.getSelectedItem();
 		if( selected == null )
 			this.productsModel.addAll( this.productsAll );
 		else
-			this.productsModel.addAll( this.productsAll.stream().filter( product -> product.getCategory().equals( selected ) ).collect( Collectors.toList() ) );
+			this.productsModel.addAll( this.productsAll.stream().filter( product -> Objects.equals( selected,product.getCategory() ) ).collect( Collectors.toList() ) );
 
 		this.productsHeader.setText( MessageFormat.format( "Products ({0}):",this.productsModel.size() ) );
 	}
 
-	public void updateProducts( final Collection<G> wishes ) {
+	public void updateProducts( final Collection<? extends G> goods ) {
+		final Category selected = (Category)this.category.getSelectedItem();
+
 		this.productsAll.clear();
-		this.productsAll.addAll( wishes );
+		for( final G good : goods )
+			if( good != null )
+				this.productsAll.add( good );
 
-		updateCategories();
-	}
+		this.category.removeActionListener( this );
+		try {
+			this.categories.removeAllElements();
+			this.categories.addAll( sortedCategories( this.productsAll ) );
+			this.category.setSelectedItem( selected != null && this.categories.getIndexOf( selected ) >= 0 ? selected : null );
+		}
+		finally {
+			this.category.addActionListener( this );
+		}
 
-	public void updateCategories() {
-		this.categories.removeAllElements();
-		this.categories.addAll( Categories.fromGoods( this.productsAll ).values() );
+		filter();
 	}
 
 	public void addListSelectionListener( final ListSelectionListener listener ) {

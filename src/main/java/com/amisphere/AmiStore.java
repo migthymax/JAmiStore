@@ -8,10 +8,12 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.MouseInfo;
+import java.awt.PointerInfo;
 import java.io.IOException;
 import java.text.MessageFormat;
 
 import javax.swing.JFrame;
+import javax.swing.JOptionPane;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.ScrollPaneConstants;
@@ -34,7 +36,6 @@ public class AmiStore extends JFrame {
 	/**
 	 * {@link Logger} for logging proposes.
 	 */
-	@SuppressWarnings( "unused" )
 	transient final static private Logger logger = LogManager.getLogger();
 
 	final private Market market = new Market();
@@ -95,15 +96,25 @@ public class AmiStore extends JFrame {
 	}
 
 	public static void main( final String[] args ) throws Throwable {
+		// Last resort: anything that still escapes a handler is logged and shown.
+		Thread.setDefaultUncaughtExceptionHandler( Ui::uncaught );
+
 		SwingUtilities.invokeLater( () -> {
 			try {
 				final AmiStore amiStore = new AmiStore();
 				amiStore.pack();
-				amiStore.setLocation( MouseInfo.getPointerInfo().getLocation() );
+				final PointerInfo pointer = MouseInfo.getPointerInfo();
+				if( pointer != null )
+					amiStore.setLocation( pointer.getLocation() );
+				else
+					amiStore.setLocationRelativeTo( null );
 				amiStore.setVisible( true );
 			}
-			catch( final IOException ioe ) {
-				throw new RuntimeException( ioe.getMessage(),ioe );
+			catch( final Exception ex ) {
+				logger.fatal( "J'AmiStore could not start",ex );
+				JOptionPane.showMessageDialog( null,"J'AmiStore could not start:\n" + Ui.describe( ex ),"J'AmiStore",JOptionPane.ERROR_MESSAGE );
+				// Windows built before the failure would keep the JVM alive.
+				System.exit( 1 );
 			}
 		} );
 	}

@@ -1,12 +1,18 @@
 package com.amisphere.xml;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-public class MalformedXMLInputStream extends InputStream {
+/**
+ * Entry point of the XML repair chain. Besides chaining the other filters it
+ * quotes unquoted attribute values: {@code <a id=5>} becomes
+ * {@code <a id="5">}.
+ */
+public class MalformedXMLInputStream extends RewritingInputStream {
 
 	/**
 	 * {@link Logger} for logging proposes.
@@ -14,72 +20,62 @@ public class MalformedXMLInputStream extends InputStream {
 	@SuppressWarnings( "unused" )
 	transient final static private Logger logger = LogManager.getLogger();
 
-	final private InputStream delegate;
-
 	public MalformedXMLInputStream( final InputStream in ) {
-		this.delegate = new ConvertBRInputStream( new FixBElementsInputStream( new EncodedXMLEntitiesInputStream( new FilterNoneUTF8CharatcersInputStream( in ) ) ) );
+		super( new ConvertBRInputStream( new FixBElementsInputStream( new EncodedXMLEntitiesInputStream( new FilterNoneUTF8CharatcersInputStream( new BufferedInputStream( in ) ) ) ) ) );
 	}
 
-	private StringBuilder buffer = null;
-
 	@Override
-	public int read() throws IOException {
-		if( this.buffer != null ) {
-			final int value = this.buffer.charAt( 0 );
-
-			this.buffer.deleteCharAt( 0 );
-			if( this.buffer.length() == 0 )
-				this.buffer = null;
-
+	protected int next() throws IOException {
+		final int value = this.delegate.read();
+		if( value != '<' )
 			return value;
-		}
-		else {
-			final int value = this.delegate.read();
-			if( value == '<' ) {
-				this.buffer = new StringBuilder();
 
-				boolean attribute = false;
-				int red = this.delegate.read();
-				for( ;red != -1 && red != '>';red = this.delegate.read() )
-					if( attribute ) {
-						if( red == '"' )
-							attribute = false;
-						else if( red == ' ' || red == '>' || red == '/' ) {
-							this.buffer.append( '"' );
-							attribute = false;
-						}
+		final StringBuilder tag = new StringBuilder();
 
-						this.buffer.append( (char)red );
-					}
-					else {
-						this.buffer.append( (char)red );
+		// Inside an attribute value, and whether that value has its own quotes.
+		boolean attribute = false;
+		boolean quoted = false;
 
-						if( red == '=' ) {
-							attribute = true;
-
-							red = this.delegate.read();
-
-							if( red == '>' ) {
-								this.buffer.append( "\"" );
-								break;
-							}
-							else if( red != '"' )
-								this.buffer.append( '"' );
-
-							this.buffer.append( (char)red );
-						}
-					}
-
-				if( red == '>' && attribute ) {
+		int red = this.delegate.read();
+		for( ;red != -1 && red != '>';red = this.delegate.read() )
+			if( attribute ) {
+				if( red == '"' )
 					attribute = false;
-					this.buffer.append( '"' );
+				else if( !quoted && ( red == ' ' || red == '/' ) ) {
+					tag.append( '"' );
+					attribute = false;
 				}
 
-				if( red != -1 )
-					this.buffer.append( (char)red );
+				tag.append( (char)red );
+			}
+			else {
+				tag.append( (char)red );
+
+				if( red == '=' ) {
+					attribute = true;
+
+					red = this.delegate.read();
+					if( red == -1 )
+						break;
+
+					if( red == '>' ) {
+						tag.append( '"' );
+						break;
+					}
+
+					quoted = red == '"';
+					if( !quoted )
+						tag.append( '"' );
+
+					tag.append( (char)red );
+				}
 			}
 
-			return value;
-		}
+		if( red == '>' && attribute )
+			tag.append( '"' );
+
+		queue( tag );
+		queue( red );
+		return value;
 	}
 }

@@ -159,6 +159,9 @@ final public class User {
 		}
 
 		public User build() {
+			if( this.id == null || this.currency == null || this.country == null )
+				throw new IllegalStateException( "A user needs an id, a currency and a country" );
+
 			try {
 				return new User( this );
 			}
@@ -288,7 +291,7 @@ final public class User {
 		if( !( obj instanceof User ) )
 			return false;
 		final User other = (User)obj;
-		return this.id == other.id;
+		return Objects.equals( this.id,other.id );
 	}
 
 	@Override

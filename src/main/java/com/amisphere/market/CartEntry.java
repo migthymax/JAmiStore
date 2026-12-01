@@ -1,14 +1,12 @@
 package com.amisphere.market;
 
 import java.text.MessageFormat;
-import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.apache.logging.log4j.util.Strings;
 
 import com.amisphere.market.Market.Products;
 
@@ -19,6 +17,10 @@ final public class CartEntry implements Good {
 	 */
 	@SuppressWarnings( "unused" )
 	transient final static private Logger logger = LogManager.getLogger();
+
+	static boolean isBlank( final String value ) {
+		return value == null || value.isBlank();
+	}
 
 	static public class Builder {
 
@@ -41,7 +43,10 @@ final public class CartEntry implements Good {
 		}
 
 		public Builder setId( final String id ) {
-			return setId( Strings.isBlank( id ) ? null : Integer.parseInt( id.trim() ) );
+			if( isBlank( id ) )
+				throw new IllegalArgumentException( "A cart entry needs an id" );
+
+			return setId( Integer.parseInt( id.trim() ) );
 		}
 
 		public Optional<Product> getProduct() {
@@ -55,7 +60,7 @@ final public class CartEntry implements Good {
 		}
 
 		public Builder setProduct( final Products products,final int purchase ) {
-			return setProduct( products.values().stream().filter( product -> product.getId() == purchase ).findFirst().get() );
+			return setProduct( products.get( purchase ) );
 		}
 
 		public Builder setProduct( final Products products,final String purchase ) {
@@ -73,7 +78,7 @@ final public class CartEntry implements Good {
 		}
 
 		public Builder setPrice( final String price ) {
-			return setPrice( Strings.isBlank( price ) ? null : Double.parseDouble( price.trim() ) );
+			return setPrice( isBlank( price ) ? null : Double.parseDouble( price.trim() ) );
 		}
 
 		public Optional<String> getGiftUsername() {
@@ -81,7 +86,7 @@ final public class CartEntry implements Good {
 		}
 
 		public Builder setGiftUsername( final String username ) {
-			this.giftusername = Optional.ofNullable( Strings.isBlank( username ) ? null : username );
+			this.giftusername = Optional.ofNullable( isBlank( username ) ? null : username );
 
 			return this;
 		}
@@ -91,7 +96,7 @@ final public class CartEntry implements Good {
 		}
 
 		public Builder setGiftNickname( final String nickname ) {
-			this.giftnickname = Optional.ofNullable( Strings.isBlank( nickname ) ? null : nickname );
+			this.giftnickname = Optional.ofNullable( isBlank( nickname ) ? null : nickname );
 
 			return this;
 		}
@@ -101,7 +106,7 @@ final public class CartEntry implements Good {
 		}
 
 		public Builder setGiftMessage( final String message ) {
-			this.giftmessage = Optional.ofNullable( Strings.isBlank( message ) ? null : message );
+			this.giftmessage = Optional.ofNullable( isBlank( message ) ? null : message );
 
 			return this;
 		}
@@ -130,17 +135,16 @@ final public class CartEntry implements Good {
 
 	@Override
 	public String getName() {
-		try {
-			return getProduct().get().getName();
-		}
-		catch( final NoSuchElementException nsse ) {
-			return String.valueOf( getId() );
-		}
+		return getProduct().map( Product::getName ).orElse( "Cart entry " + getId() );
 	}
 
+	/**
+	 * @return the product's category, or null when the product is no longer
+	 *         in the catalogue
+	 */
 	@Override
 	public Category getCategory() {
-		return getProduct().get().getCategory();
+		return getProduct().map( Product::getCategory ).orElse( null );
 	}
 
 	public int getId() {
