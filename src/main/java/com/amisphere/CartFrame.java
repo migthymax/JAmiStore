@@ -63,12 +63,12 @@ public class CartFrame extends JFrame implements UserUpdateListener {
 		this.checkoutCart.setHorizontalAlignment( SwingConstants.CENTER );
 		this.checkoutCart.setEnabled( false );
 
-		final JButton removeFromCart = new JButton( "-" );
+		final JButton removeFromCart = new JButton( "Remove" );
 		removeFromCart.setToolTipText( "Remove entry from cart" );
 		removeFromCart.setHorizontalAlignment( SwingConstants.CENTER );
 		removeFromCart.setEnabled( false );
 
-		this.removeAllfromCart = new JButton( "--" );
+		this.removeAllfromCart = new JButton( "Clear cart" );
 		this.removeAllfromCart.setToolTipText( "Clear cart" );
 		this.removeAllfromCart.setHorizontalAlignment( SwingConstants.CENTER );
 		this.removeAllfromCart.setEnabled( false );

@@ -39,12 +39,12 @@ public class MenuPanel extends JPanel {
 		this.products = new CategoriesPanel<>( market,market.getProducts().values(),Sort.forProducts(),new ProductCellRenderer() );
 		add( BorderLayout.CENTER,this.products );
 
-		final JButton addToWishes = new JButton( "?" );
+		final JButton addToWishes = new JButton( "Add to wish list" );
 		addToWishes.setToolTipText( "Add to wish list (log in first)" );
 		addToWishes.setHorizontalAlignment( SwingConstants.CENTER );
 		addToWishes.setEnabled( false );
 
-		final JButton addToCart = new JButton( "+" );
+		final JButton addToCart = new JButton( "Add to cart" );
 		addToCart.setToolTipText( "Add to cart (log in first)" );
 		addToCart.setHorizontalAlignment( SwingConstants.CENTER );
 		addToCart.setEnabled( false );

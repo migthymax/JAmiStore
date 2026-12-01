@@ -50,17 +50,17 @@ public class WishesFrame extends JFrame implements UserUpdateListener {
 		content.setMinimumSize( new Dimension( 900,800 ) );
 		content.add( BorderLayout.CENTER,this.whishesPanel );
 
-		final JButton removeFromWishList = new JButton( "-" );
+		final JButton removeFromWishList = new JButton( "Remove" );
 		removeFromWishList.setToolTipText( "Remove wish from list" );
 		removeFromWishList.setHorizontalAlignment( SwingConstants.CENTER );
 		removeFromWishList.setEnabled( false );
 
-		final JButton addToCart = new JButton( "+" );
+		final JButton addToCart = new JButton( "Move to cart" );
 		addToCart.setToolTipText( "Move wish from list to cart" );
 		addToCart.setHorizontalAlignment( SwingConstants.CENTER );
 		addToCart.setEnabled( false );
 
-		this.addAllToCart = new JButton( "++" );
+		this.addAllToCart = new JButton( "Move all to cart" );
 		this.addAllToCart.setToolTipText( "Move all wishes from list to cart" );
 		this.addAllToCart.setHorizontalAlignment( SwingConstants.CENTER );
 		this.addAllToCart.setEnabled( false );

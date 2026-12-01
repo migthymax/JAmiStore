@@ -47,7 +47,7 @@ public class PurchasesFrame extends JFrame implements UserUpdateListener {
 		content.setMinimumSize( new Dimension( 900,800 ) );
 		content.add( BorderLayout.CENTER,this.purchasesPanel );
 
-		final JButton download = new JButton( "v" );
+		final JButton download = new JButton( "Download" );
 		download.setToolTipText( "Download purchase" );
 		download.setHorizontalAlignment( SwingConstants.CENTER );
 		download.setEnabled( false );
