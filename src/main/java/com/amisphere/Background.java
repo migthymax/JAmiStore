@@ -49,7 +49,19 @@ final class Background {
 		/**
 		 * @param total the size, or -1 when unknown
 		 */
-		void bytes( long done,long total );
+		default void bytes( final long done,final long total ) {
+			bytes( done,total,0,1 );
+		}
+
+		/**
+		 * Progress within one part of a download made of several.
+		 *
+		 * @param done bytes of this part received
+		 * @param total this part's size, or -1 when unknown
+		 * @param part the part, from 0
+		 * @param parts how many parts there are
+		 */
+		void bytes( long done,long total,int part,int parts );
 
 		boolean cancelled();
 	}
@@ -109,22 +121,25 @@ final class Background {
 			}
 
 			@Override
-			public void bytes( final long done,final long total ) {
-				// At most ten updates a second, plus the last one.
+			public void bytes( final long done,final long total,final int part,final int parts ) {
+				// At most ten updates a second, plus the last of each part.
 				final long now = System.nanoTime();
 				if( done != total && now - lastUpdate.get() < 100_000_000L )
 					return;
 				lastUpdate.set( now );
 
 				SwingUtilities.invokeLater( () -> {
-					if( total > 0 ) {
+					final String partText = parts > 1 ? "Part " + ( part + 1 ) + " of " + parts + ":  " : "";
+
+					if( total > 0 || parts > 1 ) {
+						// Each part counts for an equal share of the bar.
+						final double withinPart = total > 0 ? Math.min( 1.0,(double)done / total ) : 0.0;
 						bar.setIndeterminate( false );
 						bar.setMaximum( 1000 );
-						bar.setValue( (int)Math.min( 1000,done * 1000 / total ) );
-						amount.setText( size( done ) + " of " + size( total ) );
+						bar.setValue( (int)( 1000 * ( part + withinPart ) / parts ) );
 					}
-					else
-						amount.setText( size( done ) + " received" );
+
+					amount.setText( partText + ( total > 0 ? size( done ) + " of " + size( total ) : size( done ) + " received" ) );
 				} );
 			}
 

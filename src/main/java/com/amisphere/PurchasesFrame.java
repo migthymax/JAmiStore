@@ -119,11 +119,24 @@ public class PurchasesFrame extends JFrame implements UserUpdateListener {
 					if( target == null )
 						return;
 
-					Background.run( this,"Download","Downloading " + found.fileName() + "...",// CRLF
+					Background.run( this,"Download","Downloading " + found.fileName() + ( found.isSplit() ? " (" + found.parts().size() + " parts)" : "" ) + "...",// CRLF
 							progress -> {
-								market.download( found,target.toPath(),( done,total ) -> {
-									progress.bytes( done,total );
-									return !progress.cancelled();
+								market.download( found,target.toPath(),new Market.TransferListener() {
+
+									private int part = 0;
+									private int parts = 1;
+
+									@Override
+									public void part( final int index,final int count ) {
+										this.part = index;
+										this.parts = count;
+									}
+
+									@Override
+									public boolean transferred( final long done,final long total ) {
+										progress.bytes( done,total,this.part,this.parts );
+										return !progress.cancelled();
+									}
 								} );
 								return target;
 							},// CRLF
@@ -133,7 +146,8 @@ public class PurchasesFrame extends JFrame implements UserUpdateListener {
 
 	/**
 	 * The file to download: the only one offered, or the one the user picks
-	 * when the store offers several (listed with the store's own names).
+	 * when the store offers several different files. (The parts of a split
+	 * file count as one file.)
 	 *
 	 * @return the file, or null when the user cancelled
 	 */
@@ -141,7 +155,7 @@ public class PurchasesFrame extends JFrame implements UserUpdateListener {
 		if( offered.size() == 1 )
 			return offered.get( 0 );
 
-		final String[] names = offered.stream().map( Market.Download::serverName ).toArray( String[]::new );
+		final String[] names = offered.stream().map( file -> file.fileName() + ( file.isSplit() ? " (" + file.parts().size() + " parts)" : "" ) ).toArray( String[]::new );
 		final Object choice = JOptionPane.showInputDialog( this,"The store offers " + names.length + " files for " + purchase.getName() + ". Which one?","Download",JOptionPane.QUESTION_MESSAGE,null,names,names[ 0 ] );
 		for( int index = 0;index < names.length;index++ )
 			if( names[ index ].equals( choice ) )

@@ -972,16 +972,28 @@ public final class Market {
 	}
 
 	/**
-	 * A file the store offers for a purchase.
+	 * A file the store offers for a purchase. Large files are listed by the
+	 * store as numbered parts ("zTools.lha.00", ".01", ...), which are
+	 * consecutive slices of one file; they are fetched in order into it.
 	 *
 	 * @param fileName the name to show and save it under: the server's name
 	 *        reduced to its last path element, so it cannot point anywhere
 	 *        else, and without the store's numeric suffix ("zTools.lha.00"
 	 *        becomes "zTools.lha")
-	 * @param serverName the name exactly as the store lists it
-	 * @param url where to fetch it from
+	 * @param parts the pieces in order; one for an unsplit file
 	 */
-	public record Download( String fileName,String serverName,URL url ) {
+	public record Download( String fileName,List<Part> parts ) {
+
+		/**
+		 * @param serverName the name exactly as the store lists it
+		 * @param url where to fetch it from
+		 */
+		public record Part( String serverName,URL url ) {
+		}
+
+		public boolean isSplit() {
+			return this.parts.size() > 1;
+		}
 	}
 
 	/**
@@ -1002,6 +1014,16 @@ public final class Market {
 		 * @return false to cancel the transfer
 		 */
 		boolean transferred( long done,long total );
+
+		/**
+		 * Called before each part of a split file is fetched; the following
+		 * {@link #transferred} calls count that part only.
+		 *
+		 * @param index the part, from 0
+		 * @param count how many parts there are
+		 */
+		default void part( final int index,final int count ) {
+		}
 	}
 
 	/**
@@ -1017,7 +1039,9 @@ public final class Market {
 		final String code = purchase.getProduct().getCode();
 		final Document doc = fetchXml( withQuery( this.download_function_filemanager,"?product=" + encode( code ) ),user.getAuthToken() );
 
-		final List<Download> result = new ArrayList<>();
+		// Parts of the same file, by the name it is saved under, in the
+		// store's order of first appearance; each part with its number, or -1.
+		final Map<String,List<Map.Entry<Integer,Download.Part>>> files = new LinkedHashMap<>();
 		boolean encodedOnly = false;
 		for( final Element file : elements( doc,"file" ) ) {
 			final String filename = optional( file,"name" );
@@ -1033,10 +1057,29 @@ public final class Market {
 
 			final String saveAs = safeFileName( filename );
 			final Matcher suffix = STORE_SUFFIX.matcher( saveAs );
-			result.add( new Download( suffix.matches() ? suffix.group( 1 ) : saveAs,filename,withQuery( this.download_function_filemanager,"?product=" + encode( code ) + "&downloadfile=" + encode( filename ) ) ) );
+			final Download.Part part = new Download.Part( filename,withQuery( this.download_function_filemanager,"?product=" + encode( code ) + "&downloadfile=" + encode( filename ) ) );
+
+			if( suffix.matches() )
+				files.computeIfAbsent( suffix.group( 1 ),name -> new ArrayList<>() ).add( Map.entry( Integer.parseInt( saveAs.substring( suffix.group( 1 ).length() + 1 ) ),part ) );
+			else
+				// An unnumbered file stands alone, even beside a numbered one.
+				files.computeIfAbsent( saveAs,name -> new ArrayList<>() ).add( Map.entry( -1,part ) );
 		}
 
-		logger.info( "{} offers files {}",code,result.stream().map( Download::serverName ).toList() );
+		final List<Download> result = new ArrayList<>();
+		for( final Map.Entry<String,List<Map.Entry<Integer,Download.Part>>> file : files.entrySet() ) {
+			final List<Map.Entry<Integer,Download.Part>> parts = new ArrayList<>( file.getValue() );
+			parts.sort( Map.Entry.comparingByKey() );
+
+			// Joining with a part missing or twice would give a broken file.
+			for( int index = 1;index < parts.size();index++ )
+				if( parts.get( index ).getKey() != parts.get( index - 1 ).getKey() + 1 )
+					throw new MarketDataException( "The store lists the parts of " + file.getKey() + " with a gap or a repeat (" + parts.stream().map( entry -> entry.getValue().serverName() ).toList() + "), so they cannot be joined." );
+
+			result.add( new Download( file.getKey(),parts.stream().map( Map.Entry::getValue ).toList() ) );
+		}
+
+		logger.info( "{} offers {}",code,result );
 		if( !result.isEmpty() )
 			return result;
 
@@ -1062,15 +1105,33 @@ public final class Market {
 	}
 
 	/**
-	 * Fetches a purchase's file to {@code target}, reporting progress. The
-	 * data goes to "target.part" first and is renamed only when complete, so
-	 * a failed or cancelled download never leaves a partial file under the
-	 * real name. Call it off the event thread.
+	 * Fetches a purchase's file to {@code target}, reporting progress; the
+	 * parts of a split file are appended in order. The data goes to
+	 * "target.part" first and is renamed only when complete, so a failed or
+	 * cancelled download never leaves a partial file under the real name.
+	 * Call it off the event thread.
 	 *
 	 * @throws InterruptedIOException when the listener cancelled
 	 */
 	public void download( final Download download,final Path target,final TransferListener listener ) throws IOException {
-		transfer( download.url(),requireUser().getAuthToken(),target,listener );
+		final String authToken = requireUser().getAuthToken();
+		final Path part = target.resolveSibling( target.getFileName() + ".part" );
+
+		try {
+			try( OutputStream out = Files.newOutputStream( part ) ) {
+				final List<Download.Part> parts = download.parts();
+				for( int index = 0;index < parts.size();index++ ) {
+					listener.part( index,parts.size() );
+					transfer( parts.get( index ).url(),authToken,out,listener );
+				}
+			}
+
+			Files.move( part,target,StandardCopyOption.REPLACE_EXISTING );
+		}
+		catch( IOException | RuntimeException ex ) {
+			Files.deleteIfExists( part );
+			throw ex;
+		}
 	}
 
 	/**
@@ -1084,7 +1145,9 @@ public final class Market {
 
 		final Path pdf = Files.createTempFile( "JAS_",".pdf" );
 		try {
-			transfer( this.download_function_pdforderhistory,user.getAuthToken(),pdf,listener );
+			try( OutputStream out = Files.newOutputStream( pdf ) ) {
+				transfer( this.download_function_pdforderhistory,user.getAuthToken(),out,listener );
+			}
 		}
 		catch( IOException | RuntimeException ex ) {
 			Files.deleteIfExists( pdf );
@@ -1093,36 +1156,31 @@ public final class Market {
 		return pdf;
 	}
 
-	private static void transfer( final URL url,final String authToken,final Path target,final TransferListener listener ) throws IOException {
+	/**
+	 * Copies one answer to {@code out}, reporting progress, and checks the
+	 * byte count against the size the server announced.
+	 */
+	private static void transfer( final URL url,final String authToken,final OutputStream out,final TransferListener listener ) throws IOException {
 		final URLConnection connection = open( url,authToken );
-		final Path part = target.resolveSibling( target.getFileName() + ".part" );
 
 		long done = 0;
-		long total = -1;
-		try {
-			try( InputStream in = connection.getInputStream(); OutputStream out = Files.newOutputStream( part ) ) {
-				total = connection.getContentLengthLong();
-				if( !listener.transferred( 0,total ) )
+		final long total;
+		try( InputStream in = connection.getInputStream() ) {
+			total = connection.getContentLengthLong();
+			if( !listener.transferred( 0,total ) )
+				throw new InterruptedIOException( "Download cancelled." );
+
+			final byte[] buffer = new byte[ 64 * 1024 ];
+			for( int read = in.read( buffer );read != -1;read = in.read( buffer ) ) {
+				out.write( buffer,0,read );
+				done += read;
+				if( !listener.transferred( done,total ) )
 					throw new InterruptedIOException( "Download cancelled." );
-
-				final byte[] buffer = new byte[ 64 * 1024 ];
-				for( int read = in.read( buffer );read != -1;read = in.read( buffer ) ) {
-					out.write( buffer,0,read );
-					done += read;
-					if( !listener.transferred( done,total ) )
-						throw new InterruptedIOException( "Download cancelled." );
-				}
 			}
-
-			if( total >= 0 && done != total )
-				throw new IOException( "The download stopped early: received " + done + " of " + total + " bytes." );
-
-			Files.move( part,target,StandardCopyOption.REPLACE_EXISTING );
 		}
-		catch( IOException | RuntimeException ex ) {
-			Files.deleteIfExists( part );
-			throw ex;
-		}
+
+		if( total >= 0 && done != total )
+			throw new IOException( "The download stopped early: received " + done + " of " + total + " bytes." );
 	}
 
 	// ---------------------------------------------------------------------
