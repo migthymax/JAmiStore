@@ -135,6 +135,12 @@ final class Ui {
 	 * itself, else its path.
 	 */
 	static void reveal( final Component parent,final File file ) throws IOException {
+		// Java cannot select a file in Explorer, so ask Explorer directly.
+		if( System.getProperty( "os.name","" ).startsWith( "Windows" ) ) {
+			new ProcessBuilder( "explorer.exe","/select," + file.getAbsolutePath() ).start();
+			return;
+		}
+
 		if( Desktop.isDesktopSupported() ) {
 			final Desktop desktop = Desktop.getDesktop();
 

@@ -7,6 +7,8 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.InterruptedIOException;
+import java.io.OutputStream;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -207,7 +209,8 @@ public final class Market {
 
 	private Optional<BufferedImage> avatarUnknown = Optional.empty();
 
-	private Optional<User>		user		= Optional.empty();
+	// Read by downloads running on a background thread.
+	private volatile Optional<User>	user		= Optional.empty();
 	private Optional<Currency>	currency	= Optional.empty();
 
 	private final EventListenerList listeners = new EventListenerList();
@@ -283,7 +286,11 @@ public final class Market {
 	private Document fetchXml( final URL url,final String authToken,final boolean decodeAsUtf8 ) throws IOException {
 		final URLConnection connection = open( url,authToken );
 		try( InputStream response = new MalformedXMLInputStream( connection.getInputStream() ) ) {
-			final DocumentBuilder db = this.dbf.newDocumentBuilder();
+			// The factory is not thread-safe, and downloads run off the event thread.
+			final DocumentBuilder db;
+			synchronized( this.dbf ) {
+				db = this.dbf.newDocumentBuilder();
+			}
 
 			final Document doc = decodeAsUtf8 ? db.parse( new InputSource( new InputStreamReader( response,StandardCharsets.UTF_8 ) ) ) : db.parse( response );
 			if( doc.getDocumentElement() == null )
@@ -963,11 +970,34 @@ public final class Market {
 	}
 
 	/**
-	 * Downloads the purchase's file into the working directory.
+	 * A file the store offers for a purchase.
 	 *
-	 * @return the downloaded file
+	 * @param fileName the name to save it under: the server's name reduced to
+	 *        its last path element, so it cannot point anywhere else
+	 * @param url where to fetch it from
 	 */
-	public File downloadPurchase( final Purchase purchase ) throws IOException {
+	public record Download( String fileName,URL url ) {
+	}
+
+	/**
+	 * Told about a transfer's progress; may stop it.
+	 */
+	@FunctionalInterface
+	public interface TransferListener {
+
+		/**
+		 * @param done bytes received so far
+		 * @param total the size, or -1 when the server did not say
+		 * @return false to cancel the transfer
+		 */
+		boolean transferred( long done,long total );
+	}
+
+	/**
+	 * Asks the store which file to fetch for the purchase. Makes a network
+	 * request, so call it off the event thread.
+	 */
+	public Download findDownload( final Purchase purchase ) throws IOException {
 		final User user = requireUser();
 		requireSelection( purchase );
 
@@ -987,14 +1017,7 @@ public final class Market {
 				continue;
 			}
 
-			final Path target = downloadTarget( filename );
-			logger.debug( "Downloading {} of {} to {}",filename,code,target );
-
-			final URLConnection download = open( withQuery( this.download_function_filemanager,"?product=" + encode( code ) + "&downloadfile=" + encode( filename ) ),user.getAuthToken() );
-			try( InputStream in = download.getInputStream() ) {
-				Files.copy( in,target,StandardCopyOption.REPLACE_EXISTING );
-			}
-			return target.toFile();
+			return new Download( safeFileName( filename ),withQuery( this.download_function_filemanager,"?product=" + encode( code ) + "&downloadfile=" + encode( filename ) ) );
 		}
 
 		if( encodedOnly )
@@ -1003,16 +1026,15 @@ public final class Market {
 	}
 
 	/**
-	 * Where a server supplied file name is saved: its last path element only,
-	 * in the working directory, so the name cannot point anywhere else.
+	 * The last path element of a server supplied file name.
 	 */
-	private static Path downloadTarget( final String filename ) throws MarketDataException {
+	private static String safeFileName( final String filename ) throws MarketDataException {
 		try {
 			final Path name = Paths.get( filename.replace( '\\','/' ) ).getFileName();
 			if( name == null || name.toString().isBlank() || ".".equals( name.toString() ) || "..".equals( name.toString() ) )
 				throw new MarketDataException( "The server sent an unusable file name '" + filename + "'" );
 
-			return Paths.get( "" ).toAbsolutePath().resolve( name );
+			return name.toString();
 		}
 		catch( final InvalidPathException ipe ) {
 			throw new MarketDataException( "The server sent an unusable file name '" + filename + "'",ipe );
@@ -1020,22 +1042,67 @@ public final class Market {
 	}
 
 	/**
-	 * Downloads the order history PDF to a temporary file.
+	 * Fetches a purchase's file to {@code target}, reporting progress. The
+	 * data goes to "target.part" first and is renamed only when complete, so
+	 * a failed or cancelled download never leaves a partial file under the
+	 * real name. Call it off the event thread.
+	 *
+	 * @throws InterruptedIOException when the listener cancelled
+	 */
+	public void download( final Download download,final Path target,final TransferListener listener ) throws IOException {
+		transfer( download.url(),requireUser().getAuthToken(),target,listener );
+	}
+
+	/**
+	 * Fetches the order history PDF to a temporary file, reporting progress.
+	 * Call it off the event thread.
 	 *
 	 * @return the PDF file
 	 */
-	public Path downloadPurchaseHistory() throws IOException {
+	public Path downloadPurchaseHistory( final TransferListener listener ) throws IOException {
 		final User user = requireUser();
 
 		final Path pdf = Files.createTempFile( "JAS_",".pdf" );
-		try( InputStream in = open( this.download_function_pdforderhistory,user.getAuthToken() ).getInputStream() ) {
-			Files.copy( in,pdf,StandardCopyOption.REPLACE_EXISTING );
+		try {
+			transfer( this.download_function_pdforderhistory,user.getAuthToken(),pdf,listener );
 		}
-		catch( final IOException ioe ) {
+		catch( IOException | RuntimeException ex ) {
 			Files.deleteIfExists( pdf );
-			throw ioe;
+			throw ex;
 		}
 		return pdf;
+	}
+
+	private static void transfer( final URL url,final String authToken,final Path target,final TransferListener listener ) throws IOException {
+		final URLConnection connection = open( url,authToken );
+		final Path part = target.resolveSibling( target.getFileName() + ".part" );
+
+		long done = 0;
+		long total = -1;
+		try {
+			try( InputStream in = connection.getInputStream(); OutputStream out = Files.newOutputStream( part ) ) {
+				total = connection.getContentLengthLong();
+				if( !listener.transferred( 0,total ) )
+					throw new InterruptedIOException( "Download cancelled." );
+
+				final byte[] buffer = new byte[ 64 * 1024 ];
+				for( int read = in.read( buffer );read != -1;read = in.read( buffer ) ) {
+					out.write( buffer,0,read );
+					done += read;
+					if( !listener.transferred( done,total ) )
+						throw new InterruptedIOException( "Download cancelled." );
+				}
+			}
+
+			if( total >= 0 && done != total )
+				throw new IOException( "The download stopped early: received " + done + " of " + total + " bytes." );
+
+			Files.move( part,target,StandardCopyOption.REPLACE_EXISTING );
+		}
+		catch( IOException | RuntimeException ex ) {
+			Files.deleteIfExists( part );
+			throw ex;
+		}
 	}
 
 	// ---------------------------------------------------------------------
