@@ -51,7 +51,7 @@ public class CartFrame extends JFrame implements UserUpdateListener {
 	CartFrame( final Market market ) throws IOException {
 		market.addUserUpdateListener( this );
 
-		this.cartPanel = new CategoriesPanel<>( market,new CartEntryCellRenderer( market ) );
+		this.cartPanel = new CategoriesPanel<>( market,Sort.forCart(),new CartEntryCellRenderer( market ) );
 
 		final Container content = getContentPane();
 		content.setLayout( new BorderLayout() );

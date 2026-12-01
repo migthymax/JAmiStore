@@ -43,7 +43,7 @@ public class WishesFrame extends JFrame implements UserUpdateListener {
 	WishesFrame( final Market market ) throws IOException {
 		market.addUserUpdateListener( this );
 
-		this.whishesPanel = new CategoriesPanel<>( market,new ProductCellRenderer() );
+		this.whishesPanel = new CategoriesPanel<>( market,Sort.forProducts(),new ProductCellRenderer() );
 
 		final Container content = getContentPane();
 		content.setLayout( new BorderLayout() );

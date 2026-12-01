@@ -68,8 +68,12 @@ public class AmiStore extends JFrame {
 		this.details = new ProductPanel( this.market );
 		final JScrollPane detailsScrollPane = new JScrollPane( this.details );
 		detailsScrollPane.setAlignmentX( Component.LEFT_ALIGNMENT );
-		detailsScrollPane.setHorizontalScrollBarPolicy( ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED );
-		detailsScrollPane.setVerticalScrollBarPolicy( ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED );
+		// The panel follows the viewport's width, so no horizontal bar. The
+		// vertical bar stays put: if it came and went while switching products
+		// the width would change under the wrapped text.
+		detailsScrollPane.setHorizontalScrollBarPolicy( ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER );
+		detailsScrollPane.setVerticalScrollBarPolicy( ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS );
+		detailsScrollPane.getVerticalScrollBar().setUnitIncrement( 16 );
 
 		final JSplitPane splitPane = new JSplitPane( JSplitPane.HORIZONTAL_SPLIT,menu,detailsScrollPane );
 		splitPane.setOneTouchExpandable( true );

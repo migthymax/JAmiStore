@@ -40,7 +40,7 @@ public class PurchasesFrame extends JFrame implements UserUpdateListener {
 	PurchasesFrame( final Market market ) throws IOException {
 		market.addUserUpdateListener( this );
 
-		this.purchasesPanel = new CategoriesPanel<>( market,new PurchaseCellRenderer() );
+		this.purchasesPanel = new CategoriesPanel<>( market,Sort.forPurchases(),new PurchaseCellRenderer() );
 
 		final Container content = getContentPane();
 		content.setLayout( new BorderLayout() );

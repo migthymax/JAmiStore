@@ -36,7 +36,7 @@ public class MenuPanel extends JPanel {
 		setLayout( new BorderLayout() );
 		setMinimumSize( new Dimension( 900,800 ) );
 
-		this.products = new CategoriesPanel<>( market,market.getProducts().values(),new ProductCellRenderer() );
+		this.products = new CategoriesPanel<>( market,market.getProducts().values(),Sort.forProducts(),new ProductCellRenderer() );
 		add( BorderLayout.CENTER,this.products );
 
 		final JButton addToWishes = new JButton( "?" );

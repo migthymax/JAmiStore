@@ -13,6 +13,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Vector;
 import java.util.stream.Collectors;
 
 import javax.swing.DefaultComboBoxModel;
@@ -53,17 +54,25 @@ class CategoriesPanel<G extends Good> extends JPanel implements ActionListener {
 	final private DefaultListModel<G>				productsModel;
 	final private JLabel							productsHeader;
 
-	final private JList<? extends G> products;
+	final private JComboBox<Sort<G>> sort;
 
-	CategoriesPanel( final Market market,final ListCellRenderer<G> renderer ) throws IOException {
-		this( market,new ArrayList<>(),false,renderer );
+	final private JList<G> products;
+
+	CategoriesPanel( final Market market,final List<Sort<G>> sorts,final ListCellRenderer<G> renderer ) throws IOException {
+		this( market,new ArrayList<>(),false,sorts,renderer );
 	}
 
-	CategoriesPanel( final Market market,final Collection<G> products,final ListCellRenderer<G> renderer ) throws IOException {
-		this( market,products,true,renderer );
+	CategoriesPanel( final Market market,final Collection<G> products,final List<Sort<G>> sorts,final ListCellRenderer<G> renderer ) throws IOException {
+		this( market,products,true,sorts,renderer );
 	}
 
-	CategoriesPanel( final Market market,final Collection<G> products,final boolean showProductCount,final ListCellRenderer<G> renderer ) throws IOException {
+	/**
+	 * @param sorts the "Sort by" choices; the first is the default
+	 */
+	CategoriesPanel( final Market market,final Collection<G> products,final boolean showProductCount,final List<Sort<G>> sorts,final ListCellRenderer<G> renderer ) throws IOException {
+		if( sorts.isEmpty() )
+			throw new IllegalArgumentException( "A list needs at least one sort order" );
+
 		// A copy, so that updateProducts() never changes the caller's collection.
 		this.productsAll = new ArrayList<>();
 		for( final G product : products )
@@ -71,7 +80,6 @@ class CategoriesPanel<G extends Good> extends JPanel implements ActionListener {
 				this.productsAll.add( product );
 
 		this.productsModel = new DefaultListModel<>();
-		this.productsModel.addAll( this.productsAll );
 		this.categories.addAll( sortedCategories( this.productsAll ) );
 
 		setLayout( new GridBagLayout() );
@@ -96,7 +104,16 @@ class CategoriesPanel<G extends Good> extends JPanel implements ActionListener {
 		add( this.category,constraints );
 
 		constraints.gridy++;
-		this.productsHeader = new JLabel( MessageFormat.format( "Products ({0}):",this.productsModel.size() ) );
+		add( new JLabel( "Sort by:" ),constraints );
+
+		this.sort = new JComboBox<>( new Vector<>( sorts ) );
+		this.sort.setSelectedIndex( 0 );
+		this.sort.addActionListener( this );
+		constraints.gridy++;
+		add( this.sort,constraints );
+
+		constraints.gridy++;
+		this.productsHeader = new JLabel();
 		add( this.productsHeader,constraints );
 
 		this.products = new JList<>( this.productsModel );
@@ -112,6 +129,8 @@ class CategoriesPanel<G extends Good> extends JPanel implements ActionListener {
 		constraints.weighty = 1;
 
 		add( productsScrollPane,constraints );
+
+		filter();
 	}
 
 	/**
@@ -132,14 +151,32 @@ class CategoriesPanel<G extends Good> extends JPanel implements ActionListener {
 		filter();
 	}
 
+	/**
+	 * Refills the list from the selected category and sort order. The
+	 * selected entry stays selected when it is still in the list.
+	 */
+	@SuppressWarnings( "unchecked" )
 	private void filter() {
-		this.productsModel.clear();
+		final G previous = this.products.getSelectedValue();
 
 		final Category selected = (Category)this.category.getSelectedItem();
-		if( selected == null )
-			this.productsModel.addAll( this.productsAll );
-		else
-			this.productsModel.addAll( this.productsAll.stream().filter( product -> Objects.equals( selected,product.getCategory() ) ).collect( Collectors.toList() ) );
+		final Sort<G> order = (Sort<G>)this.sort.getSelectedItem();
+
+		final List<G> shown = this.productsAll.stream() // CRLF
+				.filter( product -> selected == null || Objects.equals( selected,product.getCategory() ) ) // CRLF
+				.sorted( order == null ? ( a,b ) -> 0 : order.order() ) // CRLF
+				.collect( Collectors.toList() );
+
+		this.productsModel.clear();
+		this.productsModel.addAll( shown );
+
+		if( previous != null ) {
+			final int index = shown.indexOf( previous );
+			if( index >= 0 ) {
+				this.products.setSelectedIndex( index );
+				this.products.ensureIndexIsVisible( index );
+			}
+		}
 
 		this.productsHeader.setText( MessageFormat.format( "Products ({0}):",this.productsModel.size() ) );
 	}
