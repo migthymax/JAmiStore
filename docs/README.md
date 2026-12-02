@@ -16,16 +16,26 @@ Under no circumstances shall I be liable for direct, indirect, special, incident
 
 ## Requirements
 
-* Java at least 1.8
-* Installed Maven
+* Java 17 or newer, with a graphical desktop (the application uses Swing)
+* Maven, only when building from source
 
 ## Installation
 
-There is no packages release. So if you want to use it, you need to clone it, compile it and run:
+### Released jar
+
+Download `JAmiStore-<version>.jar` from the
+[Releases](https://github.com/derfsss/JAmiStore/releases) page. It contains
+everything the application needs. Start it with:
+```
+java -jar JAmiStore-1.0.0.jar
+```
+On most desktops a double-click on the jar starts it as well.
+
+### Building from source
 
 ### Clone
 ```
-git clone https://github.com/migthymax/JAmiStore.git
+git clone https://github.com/derfsss/JAmiStore.git
 ```
 
 To be able compile and run it the following commands must be performed within the checkout directory JAmiStore.
@@ -34,6 +44,7 @@ To be able compile and run it the following commands must be performed within th
 ```
 mvn install
 ```
+This also builds the runnable jar, `target/JAmiStore-<version>.jar`.
 The result will be something like that:
 
 ![Image of the compile result](images/compile.png)
