@@ -77,6 +77,13 @@ public final class Market {
 	 */
 	private static final int READ_TIMEOUT = 30_000;
 
+	/**
+	 * The store's download page, for files J'AmiStore cannot fetch itself
+	 * (those the store links only through an encrypted address, such as
+	 * Enhancer Software).
+	 */
+	public static final String DOWNLOAD_PAGE = "https://www.amisphere.com/download/";
+
 	public static class Countries extends HashMap<Integer,Country> {
 
 		/**
@@ -1150,7 +1157,10 @@ public final class Market {
 					catch( final IOException ex ) {
 						if( !piece.encryptedLink() )
 							throw ex;
-						throw new IOException( "The store only links " + download.fileName() + " through an encrypted address that J'AmiStore cannot decode, and fetching it directly did not work (" + ex.getMessage() + ").\nYou can download it from amisphere.com in a web browser instead.",ex );
+						// The plain request was only a fallback for an encrypted
+						// link; point the user to the store's own download page,
+						// which serves these files to a logged-in browser.
+						throw new IOException( "The store only links " + download.fileName() + " through an encrypted address that J'AmiStore cannot decode, and fetching it directly did not work (" + ex.getMessage() + ").\nYou can download it in a web browser instead, from " + DOWNLOAD_PAGE,ex );
 					}
 				}
 			}
