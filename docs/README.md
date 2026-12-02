@@ -21,21 +21,11 @@ Under no circumstances shall I be liable for direct, indirect, special, incident
 
 ## Installation
 
-### Released jar
-
-Download `JAmiStore-<version>.jar` from the
-[Releases](https://github.com/derfsss/JAmiStore/releases) page. It contains
-everything the application needs. Start it with:
-```
-java -jar JAmiStore-1.0.0.jar
-```
-On most desktops a double-click on the jar starts it as well.
-
-### Building from source
+There is no packaged release yet, so clone the project and build it:
 
 ### Clone
 ```
-git clone https://github.com/derfsss/JAmiStore.git
+git clone https://github.com/migthymax/JAmiStore.git
 ```
 
 To be able compile and run it the following commands must be performed within the checkout directory JAmiStore.
@@ -54,6 +44,11 @@ The result will be something like that:
 ```
 mvn exec:java
 
+```
+or start the built jar directly, which needs no Maven and can be copied to
+any machine with Java 17 or newer:
+```
+java -jar target/JAmiStore-1.0.0-SNAPSHOT.jar
 ```
 
 The result will be something like that:
