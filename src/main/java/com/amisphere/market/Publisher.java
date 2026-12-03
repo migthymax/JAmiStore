@@ -47,7 +47,7 @@ final public class Publisher {
 		}
 
 		public Builder setImage( final BufferedImage image ) {
-			this.image = Optional.of( image );
+			this.image = Optional.ofNullable( image );
 
 			return this;
 		}

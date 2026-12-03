@@ -141,7 +141,7 @@ final public class Product implements Good {
 		}
 
 		public Builder setAvailable( final String available ) throws ParseException {
-			return setAvailable( available == null || "".equals( available.trim() ) ? null : new SimpleDateFormat( "yyyy-MM-DD" ).parse( available.trim() ) );
+			return setAvailable( available == null || available.isBlank() ? null : new SimpleDateFormat( "yyyy-MM-dd" ).parse( available.trim() ) );
 		}
 
 		public Optional<Product> getUpgradeFrom() {
@@ -154,13 +154,37 @@ final public class Product implements Good {
 			return this;
 		}
 
+		/**
+		 * Sets the product this one upgrades from, given by id, code or name. A
+		 * blank reference, or an id of zero or less, means none.
+		 *
+		 * @throws NoSuchElementException when the reference names a product
+		 *         that is not (yet) in {@code products}
+		 */
 		public Builder setUpgradeFrom( final Products products,final String upgradeFrom ) throws NoSuchElementException {
+			if( upgradeFrom == null || upgradeFrom.isBlank() )
+				return setUpgradeFrom( (Product)null );
+
+			final String reference = upgradeFrom.trim();
+
+			Product found;
 			try {
-				return setUpgradeFrom( upgradeFrom == null || "".equals( upgradeFrom.trim() ) ? null : products.get( Integer.parseInt( upgradeFrom ) ) );
+				final int id = Integer.parseInt( reference );
+				if( id <= 0 )
+					return setUpgradeFrom( (Product)null );
+				found = products.get( id );
 			}
 			catch( final NumberFormatException nfe ) {
-				return setUpgradeFrom( products.values().stream().filter( product -> product.getName().equals( upgradeFrom ) ).findFirst().get() );
+				// The store sends product codes here; names are kept as a fallback.
+				found = products.values().stream().filter( product -> reference.equalsIgnoreCase( product.getCode() ) ).findFirst() // CRLF
+						.or( () -> products.values().stream().filter( product -> reference.equals( product.getName() ) ).findFirst() ) // CRLF
+						.orElse( null );
 			}
+
+			if( found == null )
+				throw new NoSuchElementException( "Upgrade product '" + reference + "' not in catalog" );
+
+			return setUpgradeFrom( found );
 		}
 
 		public OptionalDouble getUpgradePrice() {
@@ -174,7 +198,7 @@ final public class Product implements Good {
 		}
 
 		public Builder setUpgradePrice( final String upgradePrice ) {
-			return setUpgradePrice( Double.parseDouble( upgradePrice.trim() ) );
+			return setUpgradePrice( upgradePrice == null || upgradePrice.isBlank() ? 0.0 : Double.parseDouble( upgradePrice.trim() ) );
 		}
 
 		public String getOverview() {
@@ -212,7 +236,7 @@ final public class Product implements Good {
 		}
 
 		public Builder setBrochure( final String brochure ) {
-			this.brochure = Optional.ofNullable( "".equals( brochure.trim() ) ? null : brochure.trim() );
+			this.brochure = Optional.ofNullable( brochure == null || brochure.isBlank() ? null : brochure.trim() );
 
 			return this;
 		}
@@ -241,7 +265,11 @@ final public class Product implements Good {
 	private final String	features;
 	private final String	requirements;
 
-	private final Optional<String> brochure = Optional.empty();
+	private final Optional<String> brochure;
+
+	private static String html( final String text ) {
+		return text == null ? "" : text.replace( "\r","<br/>" ).replaceAll( "[\t ]{2,}","" );
+	}
 
 	private Product( final Builder builder ) {
 		this.id = builder.id;
@@ -255,9 +283,10 @@ final public class Product implements Good {
 		this.available = builder.available;
 		this.upgradeFrom = builder.upgradeFrom;
 		this.upgradePrice = builder.upgradePrice;
-		this.overview = builder.overview.replace( "\r","<br/>" ).replaceAll( "[\t ]{2,}","" );
-		this.features = builder.features.replace( "\r","<br/>" ).replaceAll( "[\t ]{2,}","" );
-		this.requirements = builder.requirements.replace( "\r","<br/>" ).replaceAll( "[\t ]{2,}","" );
+		this.overview = html( builder.overview );
+		this.features = html( builder.features );
+		this.requirements = html( builder.requirements );
+		this.brochure = builder.brochure;
 	}
 
 	public int getId() {
@@ -339,6 +368,6 @@ final public class Product implements Good {
 
 	@Override
 	public String toString() {
-		return MessageFormat.format( "[Produuct: id={0}; category={1}; name={2} ]",getId(),getCategory().getId(),getName() );
+		return MessageFormat.format( "[Product: id={0}; category={1}; name={2} ]",getId(),getCategory() == null ? "N/A" : getCategory().getId(),getName() );
 	}
 }

@@ -26,6 +26,7 @@ public class MenuPanel extends JPanel {
 	/**
 	 * {@link Logger} for logging proposes.
 	 */
+	@SuppressWarnings( "unused" )
 	transient final static private Logger logger = LogManager.getLogger();
 
 	final CategoriesPanel<Product> products;
@@ -35,16 +36,16 @@ public class MenuPanel extends JPanel {
 		setLayout( new BorderLayout() );
 		setMinimumSize( new Dimension( 900,800 ) );
 
-		this.products = new CategoriesPanel<>( market,market.getProducts().values(),new ProductCellRenderer() );
+		this.products = new CategoriesPanel<>( market,market.getProducts().values(),Sort.forProducts(),new ProductCellRenderer() );
 		add( BorderLayout.CENTER,this.products );
 
-		final JButton addToWishes = new JButton( "?" );
-		addToWishes.setToolTipText( "Add to wish list" );
+		final JButton addToWishes = new JButton( "Add to wish list" );
+		addToWishes.setToolTipText( "Add to wish list (log in first)" );
 		addToWishes.setHorizontalAlignment( SwingConstants.CENTER );
 		addToWishes.setEnabled( false );
 
-		final JButton addToCart = new JButton( "+" );
-		addToCart.setToolTipText( "Add to cart" );
+		final JButton addToCart = new JButton( "Add to cart" );
+		addToCart.setToolTipText( "Add to cart (log in first)" );
 		addToCart.setHorizontalAlignment( SwingConstants.CENTER );
 		addToCart.setEnabled( false );
 
@@ -54,38 +55,18 @@ public class MenuPanel extends JPanel {
 		actions.add( addToCart );
 		add( BorderLayout.SOUTH,actions );
 
-		this.products.addListSelectionListener( event -> {
-			addToWishes.setEnabled( this.products.getSelectedValue() != null );
-			addToCart.setEnabled( this.products.getSelectedValue() != null );
-		} );
+		// The buttons need both a selected product and a logged in user.
+		final Runnable updateButtons = () -> {
+			final boolean enabled = this.products.getSelectedValue() != null && market.getUser().isPresent();
+			addToWishes.setEnabled( enabled );
+			addToCart.setEnabled( enabled );
+		};
+		this.products.addListSelectionListener( event -> updateButtons.run() );
+		market.addUserUpdateListener( ( m,user ) -> updateButtons.run() );
 
-		addToWishes.addActionListener( event -> {
-			try {
-				market.addToWhishList( getSelectedValue() );
-			}
-			catch( final IllegalStateException e ) {
-				// TODO Auto-generated catch block
-				MenuPanel.logger.fatal( e.getMessage(),e );
-			}
-			catch( final IOException e ) {
-				// TODO Auto-generated catch block
-				MenuPanel.logger.fatal( e.getMessage(),e );
-			}
-		} );
+		addToWishes.addActionListener( event -> Ui.run( this,"Add to wish list",() -> market.addToWhishList( getSelectedValue() ) ) );
 
-		addToCart.addActionListener( event -> {
-			try {
-				market.addToCart( getSelectedValue() );
-			}
-			catch( final IllegalStateException e ) {
-				// TODO Auto-generated catch block
-				MenuPanel.logger.fatal( e.getMessage(),e );
-			}
-			catch( final IOException e ) {
-				// TODO Auto-generated catch block
-				MenuPanel.logger.fatal( e.getMessage(),e );
-			}
-		} );
+		addToCart.addActionListener( event -> Ui.run( this,"Add to cart",() -> market.addToCart( getSelectedValue() ) ) );
 	}
 
 	public void addListSelectionListener( final ListSelectionListener listener ) {

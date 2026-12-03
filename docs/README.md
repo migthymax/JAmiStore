@@ -16,12 +16,12 @@ Under no circumstances shall I be liable for direct, indirect, special, incident
 
 ## Requirements
 
-* Java at least 1.8
-* Installed Maven
+* Java 17 or newer, with a graphical desktop (the application uses Swing)
+* Maven, only when building from source
 
 ## Installation
 
-There is no packages release. So if you want to use it, you need to clone it, compile it and run:
+There is no packaged release yet, so clone the project and build it:
 
 ### Clone
 ```
@@ -34,6 +34,7 @@ To be able compile and run it the following commands must be performed within th
 ```
 mvn install
 ```
+This also builds the runnable jar, `target/JAmiStore-<version>.jar`.
 The result will be something like that:
 
 ![Image of the compile result](images/compile.png)
@@ -43,6 +44,11 @@ The result will be something like that:
 ```
 mvn exec:java
 
+```
+or start the built jar directly, which needs no Maven and can be copied to
+any machine with Java 17 or newer:
+```
+java -jar target/JAmiStore-1.0.0-SNAPSHOT.jar
 ```
 
 The result will be something like that:

@@ -3,6 +3,7 @@ package com.amisphere;
 import java.awt.Component;
 import java.text.MessageFormat;
 import java.text.NumberFormat;
+import java.util.Optional;
 
 import javax.swing.JLabel;
 import javax.swing.JList;
@@ -13,6 +14,8 @@ import org.apache.logging.log4j.Logger;
 
 import com.amisphere.market.CartEntry;
 import com.amisphere.market.Market;
+import com.amisphere.market.Product;
+import com.amisphere.market.User;
 
 final class CartEntryCellRenderer extends JLabel implements ListCellRenderer<CartEntry> {
 
@@ -39,9 +42,16 @@ final class CartEntryCellRenderer extends JLabel implements ListCellRenderer<Car
 	public Component getListCellRendererComponent( final JList<? extends CartEntry> list,final CartEntry value,final int index,final boolean isSelected,final boolean cellHasFocus ) {
 		setOpaque( true );
 
-		final String price = this.market.getUser().get().getCurrency().getSymbol() + " " + ( value.getPrice().isEmpty() ? "N/A" : this.priceFormat.format( this.market.getUser().get().calcCurrency( value.getPrice().getAsDouble() ) ) );
-		setText( MessageFormat.format( "{1}: {0} ",value.getName(),price ) );
-		value.getProduct().ifPresent( product -> setToolTipText( product.getCode() ) );
+		if( value == null ) {
+			setText( "" );
+			setToolTipText( null );
+		}
+		else {
+			final Optional<User> user = this.market.getUser();
+			final String price = user.isEmpty() || value.getPrice().isEmpty() ? "N/A" : user.get().getCurrency().getSymbol() + " " + this.priceFormat.format( user.get().calcCurrency( value.getPrice().getAsDouble() ) );
+			setText( MessageFormat.format( "{1}: {0} ",value.getName(),price ) );
+			setToolTipText( value.getProduct().map( Product::getCode ).orElse( null ) );
+		}
 
 		if( isSelected ) {
 			setForeground( list.getBackground() );

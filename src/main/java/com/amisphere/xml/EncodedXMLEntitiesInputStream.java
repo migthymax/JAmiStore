@@ -6,7 +6,11 @@ import java.io.InputStream;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-public class EncodedXMLEntitiesInputStream extends InputStream {
+/**
+ * Escapes a bare {@code &} that does not start an entity, and turns the raw
+ * pound (163) and euro (128) bytes into character references.
+ */
+public class EncodedXMLEntitiesInputStream extends RewritingInputStream {
 
 	/**
 	 * {@link Logger} for logging proposes.
@@ -14,55 +18,54 @@ public class EncodedXMLEntitiesInputStream extends InputStream {
 	@SuppressWarnings( "unused" )
 	transient final static private Logger logger = LogManager.getLogger();
 
-	final private InputStream delegate;
-
 	public EncodedXMLEntitiesInputStream( final InputStream in ) {
-		this.delegate = in;
+		super( in );
 	}
 
-	private StringBuilder buffer = null;
-
 	@Override
-	public int read() throws IOException {
-		if( this.buffer != null ) {
-			final int value = this.buffer.charAt( 0 );
+	protected int next() throws IOException {
+		final int value = this.delegate.read();
 
-			this.buffer.deleteCharAt( 0 );
-			if( this.buffer.length() == 0 )
-				this.buffer = null;
+		if( value == '&' ) {
+			final StringBuilder reference = new StringBuilder();
+			int ch = this.delegate.read();
 
-			return value;
-		}
-		else {
-			final int value = this.delegate.read();
-			if( value == '&' ) {
-				this.buffer = new StringBuilder();
-
-				final StringBuilder reference = new StringBuilder();
-				int ch;
-				for( ch = this.delegate.read();Character.isLetterOrDigit( ch );ch = this.delegate.read() )
-					reference.append( (char)ch );
-				// Did we tidily finish?
-				if( ch == ';' )
-					this.buffer.append( reference ).append( (char)ch );
-				else
-					// Did not terminate properly!
-					// Perhaps an & on its own or a malformed reference.
-					// Either way, escape the &
-					this.buffer.append( "amp;" ).append( reference ).append( (char)ch );
+			// A numeric reference such as &#163; starts with '#'.
+			if( ch == '#' ) {
+				reference.append( '#' );
+				ch = this.delegate.read();
 			}
-			else if( value == 163 ) {
-				this.buffer = new StringBuilder( "#163; " );
 
-				return '&';
+			for( ;Character.isLetterOrDigit( ch );ch = this.delegate.read() )
+				reference.append( (char)ch );
+
+			// Did we tidily finish?
+			if( ch == ';' && reference.length() > 0 && !"#".contentEquals( reference ) ) {
+				queue( reference );
+				queue( ch );
 			}
-			else if( value == 128 ) {
-				this.buffer = new StringBuilder( "#128; " );
-
-				return '&';
+			else {
+				// Did not terminate properly!
+				// Perhaps an & on its own or a malformed reference.
+				// Either way, escape the &
+				queue( "amp;" );
+				queue( reference );
+				queue( ch );
 			}
 
 			return value;
 		}
+
+		if( value == 163 ) {
+			queue( "#163; " );
+			return '&';
+		}
+
+		if( value == 128 ) {
+			queue( "#128; " );
+			return '&';
+		}
+
+		return value;
 	}
 }

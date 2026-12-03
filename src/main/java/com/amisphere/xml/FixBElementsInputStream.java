@@ -6,7 +6,12 @@ import java.io.InputStream;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-public class FixBElementsInputStream extends InputStream {
+/**
+ * Repairs the store's half-bracketed bold markup: {@code [b>} becomes
+ * {@code <b>}, {@code <b]*} becomes {@code <b>*} and {@code <b ]} becomes
+ * {@code <b >}.
+ */
+public class FixBElementsInputStream extends RewritingInputStream {
 
 	/**
 	 * {@link Logger} for logging proposes.
@@ -14,64 +19,62 @@ public class FixBElementsInputStream extends InputStream {
 	@SuppressWarnings( "unused" )
 	transient final static private Logger logger = LogManager.getLogger();
 
-	final private InputStream delegate;
-
 	public FixBElementsInputStream( final InputStream in ) {
-		this.delegate = in;
+		super( in );
 	}
 
-	private StringBuilder buffer = null;
-
 	@Override
-	public int read() throws IOException {
-		if( this.buffer != null ) {
-			final int value = this.buffer.charAt( 0 );
+	protected int next() throws IOException {
+		final int value = this.delegate.read();
 
-			this.buffer.deleteCharAt( 0 );
-			if( this.buffer.length() == 0 )
-				this.buffer = null;
+		if( value == '<' ) {
+			final StringBuilder tag = new StringBuilder();
 
-			return value;
-		}
-		else {
-			int value = this.delegate.read();
-			if( value == '<' ) {
-				this.buffer = new StringBuilder();
+			int ch;
+			for( ch = this.delegate.read();Character.isLetterOrDigit( ch );ch = this.delegate.read() )
+				tag.append( (char)ch );
 
-				int ch;
-				for( ch = this.delegate.read();Character.isLetterOrDigit( ch );ch = this.delegate.read() )
-					this.buffer.append( (char)ch );
-				this.buffer.append( (char)ch );
-
-				if( ch == ']' ) {
-					final int red = this.delegate.read();
-					if( red == '*' )
-						this.buffer.replace( this.buffer.length() - 1,this.buffer.length(),">" );
-					this.buffer.append( (char)red );
-				}
-				else if( ch == ' ' ) {
-					final int red = this.delegate.read();
-					if( red == ']' )
-						this.buffer.append( ">" );
-					else
-						this.buffer.append( (char)red );
-				}
+			if( ch == ']' ) {
+				final int red = this.delegate.read();
+				tag.append( red == '*' ? '>' : ']' );
+				queue( tag );
+				queue( red );
 			}
-			else if( value == '[' ) {
-				int red = this.delegate.read();
-				if( red == 'b' ) {
-					this.buffer = new StringBuilder();
-					this.buffer.append( (char)red );
-
-					red = this.delegate.read();
-					if( red == '>' ) {
-						this.buffer.append( (char)red );
-						value = '<';
-					}
-				}
+			else if( ch == ' ' ) {
+				final int red = this.delegate.read();
+				tag.append( ' ' );
+				queue( tag );
+				if( red == ']' )
+					queue( ">" );
+				else
+					queue( red );
+			}
+			else {
+				queue( tag );
+				queue( ch );
 			}
 
 			return value;
 		}
+
+		if( value == '[' ) {
+			final int red = this.delegate.read();
+			if( red != 'b' ) {
+				queue( red );
+				return value;
+			}
+
+			final int closing = this.delegate.read();
+			if( closing == '>' ) {
+				queue( "b>" );
+				return '<';
+			}
+
+			queue( red );
+			queue( closing );
+			return value;
+		}
+
+		return value;
 	}
 }

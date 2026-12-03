@@ -32,9 +32,16 @@ final class PurchaseCellRenderer extends JLabel implements ListCellRenderer<Purc
 	public Component getListCellRendererComponent( final JList<? extends Purchase> list,final Purchase value,final int index,final boolean isSelected,final boolean cellHasFocus ) {
 		setOpaque( true );
 
-		final String version = value.getVersion().isPresent() ? "v" + value.getVersion().get() : "";
-		setText( MessageFormat.format( "{2}: {0} {1} ",value.getName(),version,this.dateFormat.format( value.getPurchased() ) ) );
-		setToolTipText( value.getProduct().getCode() );
+		if( value == null ) {
+			setText( "" );
+			setToolTipText( null );
+		}
+		else {
+			final String version = value.getVersion().isPresent() ? "v" + value.getVersion().get() : "";
+			final String date = value.getPurchased() == null ? "?" : this.dateFormat.format( value.getPurchased() );
+			setText( MessageFormat.format( "{2}: {0} {1} ",value.getName(),version,date ) );
+			setToolTipText( value.getProduct().getCode() );
+		}
 
 		if( isSelected ) {
 			setForeground( list.getBackground() );

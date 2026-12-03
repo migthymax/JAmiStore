@@ -28,8 +28,8 @@ final class ProductCellRenderer extends JLabel implements ListCellRenderer<Produ
 	public Component getListCellRendererComponent( final JList<? extends Product> list,final Product value,final int index,final boolean isSelected,final boolean cellHasFocus ) {
 		setOpaque( true );
 
-		setText( value.getName() );
-		setToolTipText( value.getCode() );
+		setText( value == null ? "" : value.getName() );
+		setToolTipText( value == null ? null : value.getCode() );
 
 		if( isSelected ) {
 			setForeground( list.getBackground() );
